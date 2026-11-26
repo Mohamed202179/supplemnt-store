@@ -136,7 +136,14 @@ function paint(
 
     ctx.fillStyle = "#ffffff";
     ctx.textAlign = "right";
-    ctx.font = font(800, 46);
+    // اسم البراند: بنصغّره لو طويل عشان ما يلمسش الشارة اللي على يسار الهيدر
+    const nameMaxW = lx - 26 - (P + 200 + 28);
+    let nameSize = 46;
+    ctx.font = font(800, nameSize);
+    while (nameSize > 28 && ctx.measureText(d.brandName).width > nameMaxW) {
+      nameSize -= 2;
+      ctx.font = font(800, nameSize);
+    }
     ctx.fillText(d.brandName, lx - 26, ly + 50);
     ctx.globalAlpha = 0.85;
     ctx.font = font(600, 28);
