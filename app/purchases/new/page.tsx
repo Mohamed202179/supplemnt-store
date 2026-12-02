@@ -45,7 +45,7 @@ function NewPurchasePageContent() {
 
   useEffect(() => {
     supabase.from("suppliers").select("*").order("name").then(({ data }) => setSuppliers((data ?? []) as Supplier[]));
-    supabase
+    (supabase as any)
       .from("products")
       .select(`${PRODUCT_COLS}, categories(name)`)
       .eq("is_active", true)

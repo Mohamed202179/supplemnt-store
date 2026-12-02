@@ -32,7 +32,7 @@ export default function CustomerDetailPage({ params }: { params: { id: string } 
     setLoading(true);
     const [{ data: c }, { data: s }, { data: p }] = await Promise.all([
       supabase.from("customers").select("*").eq("id", params.id).single(),
-      supabase
+      (supabase as any)
         .from("sales")
         .select(SALE_COLS)
         .eq("customer_id", params.id)

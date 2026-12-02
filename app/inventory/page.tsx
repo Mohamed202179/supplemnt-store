@@ -39,7 +39,7 @@ export default function InventoryPage() {
   async function load() {
     setLoading(true);
     const [{ data: prods }, { data: grps }] = await Promise.all([
-      supabase
+      (supabase as any)
         .from("products")
         .select(`${PRODUCT_COLS}, categories(name)`)
         .eq("is_active", true)

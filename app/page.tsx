@@ -99,9 +99,9 @@ export default function DashboardPage() {
         .select("total")
         .eq("status", "completed")
         .gte("created_at", startOfDay.toISOString()),
-      supabase.from("products").select(PRODUCT_COLS).eq("is_active", true),
+      (supabase as any).from("products").select(PRODUCT_COLS).eq("is_active", true),
       supabase.from("customers").select("current_debt"),
-      supabase
+      (supabase as any)
         .from("sales")
         .select(`${SALE_COLS}, customers(name)`)
         .order("created_at", { ascending: false })

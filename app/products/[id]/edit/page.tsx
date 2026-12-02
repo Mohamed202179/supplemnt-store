@@ -14,7 +14,7 @@ function EditProductPageContent({ params }: { params: { id: string } }) {
   const [notFound, setNotFound] = useState(false);
 
   useEffect(() => {
-    supabase
+    (supabase as any)
       .from("products")
       .select(PRODUCT_COLS)
       .eq("id", params.id)

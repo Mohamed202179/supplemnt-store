@@ -29,7 +29,7 @@ export default function ProductStockPage({ params }: { params: { id: string } })
   async function load() {
     setLoading(true);
     const [{ data: p }, { data: m }] = await Promise.all([
-      supabase.from("products").select(`${PRODUCT_COLS}, categories(name)`).eq("id", params.id).single(),
+      (supabase as any).from("products").select(`${PRODUCT_COLS}, categories(name)`).eq("id", params.id).single(),
       supabase
         .from("stock_movements")
         .select("*")

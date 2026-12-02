@@ -57,7 +57,7 @@ export default function SalesPage() {
       .select("*")
       .order("name")
       .then(({ data }) => setCustomers((data ?? []) as Customer[]));
-    supabase
+    (supabase as any)
       .from("products")
       .select(`${PRODUCT_COLS}, categories(name)`)
       .eq("is_active", true)

@@ -138,7 +138,7 @@ function ProductsPageContent() {
 
     const [{ data: prods }, { data: grps }, { data: cats }] =
       await Promise.all([
-        supabase
+        (supabase as any)
           .from("products")
           .select(`${PRODUCT_COLS}, categories(name)`)
           .eq("is_active", true)

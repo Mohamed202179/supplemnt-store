@@ -104,8 +104,8 @@ export default function SaleDetailPage({ params }: { params: { id: string } }) {
   async function load() {
     setLoading(true);
     const [{ data: s }, { data: it }] = await Promise.all([
-      supabase.from("sales").select(SALE_COLS).eq("id", params.id).single(),
-      supabase.from("sale_items").select(SALE_ITEM_COLS).eq("sale_id", params.id),
+      (supabase as any).from("sales").select(SALE_COLS).eq("id", params.id).single(),
+      (supabase as any).from("sale_items").select(SALE_ITEM_COLS).eq("sale_id", params.id),
     ]);
     setSale((s as unknown as Sale) ?? null);
     setItems((it ?? []) as unknown as SaleItem[]);
@@ -136,11 +136,11 @@ export default function SaleDetailPage({ params }: { params: { id: string } }) {
     }
 
     if (brand.mode === "v2") {
-      const { data: rs } = await supabase.from("sale_returns").select(SALE_RETURN_COLS).eq("sale_id", params.id).order("created_at");
+      const { data: rs } = await (supabase as any).from("sale_returns").select(SALE_RETURN_COLS).eq("sale_id", params.id).order("created_at");
       const list = (rs ?? []) as unknown as SaleReturn[];
       setReturns(list);
       if (list.length > 0) {
-        const { data: ri } = await supabase.from("sale_return_items").select(SALE_RETURN_ITEM_COLS).in("return_id", list.map((r) => r.id));
+        const { data: ri } = await (supabase as any).from("sale_return_items").select(SALE_RETURN_ITEM_COLS).in("return_id", list.map((r) => r.id));
         setReturnItems((ri ?? []) as unknown as SaleReturnItem[]);
       } else {
         setReturnItems([]);

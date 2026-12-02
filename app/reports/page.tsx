@@ -77,7 +77,7 @@ function ReportsPageContent() {
 
   async function loadStatic() {
     const [{ data: prods }, { data: custs }] = await Promise.all([
-      supabase.from("products").select(PRODUCT_COLS).eq("is_active", true),
+      (supabase as any).from("products").select(PRODUCT_COLS).eq("is_active", true),
       supabase.from("customers").select("*").gt("current_debt", 0).order("current_debt", { ascending: false }),
     ]);
     setProducts(await withProductCosts((prods ?? []) as unknown as Product[]));

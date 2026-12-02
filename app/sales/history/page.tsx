@@ -94,7 +94,7 @@ export default function SalesHistoryPage() {
     setLoadError(false);
 
     // Preferred query: also pulls customer phone and sale items (existing columns / FKs).
-    const primary = await supabase
+    const primary = await (supabase as any)
       .from("sales")
       .select(EXTENDED_SELECT)
       .order("created_at", { ascending: false })
@@ -104,7 +104,7 @@ export default function SalesHistoryPage() {
 
     // Safe fallback: the original query, if the extended one fails for any reason.
     if (primary.error) {
-      const fallback = await supabase
+      const fallback = await (supabase as any)
         .from("sales")
         .select(BASIC_SELECT)
         .order("created_at", { ascending: false })
