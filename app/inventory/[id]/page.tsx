@@ -37,9 +37,11 @@ export default function ProductStockPage({ params }: { params: { id: string } })
         .order("created_at", { ascending: false })
         .limit(50),
     ]);
-    setProduct(p ? (await withProductCosts([p as unknown as Product]))[0] : null);
+
+    const prod = p ? (await withProductCosts([p as unknown as Product]))[0] : null;
+    setProduct(prod);
     setMovements((m ?? []) as StockMovement[]);
-    if (p) setNewStock(String(p.current_stock));
+    if (prod) setNewStock(String(prod.current_stock));
     setLoading(false);
   }
 
