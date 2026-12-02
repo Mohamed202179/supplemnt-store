@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
+import { PRODUCT_COLS } from "@/lib/cols";
+import { withProductCosts } from "@/lib/ownerCosts";
 import { brand } from "@/lib/brand";
 import { ops, opError } from "@/lib/ops";
 import { formatEGP, PurchaseCartLine, Supplier, Product, Category } from "@/lib/types";
@@ -45,10 +47,10 @@ function NewPurchasePageContent() {
     supabase.from("suppliers").select("*").order("name").then(({ data }) => setSuppliers((data ?? []) as Supplier[]));
     supabase
       .from("products")
-      .select("*, categories(name)")
+      .select(`${PRODUCT_COLS}, categories(name)`)
       .eq("is_active", true)
       .order("name")
-      .then(({ data }) => setProducts((data ?? []) as Product[]));
+      .then(async ({ data }) => setProducts(await withProductCosts((data ?? []) as unknown as Product[])));
     supabase.from("categories").select("*").order("name").then(({ data }) => setCategories((data ?? []) as Category[]));
   }, []);
 
@@ -142,7 +144,7 @@ function NewPurchasePageContent() {
         current_stock: 0, // completing the purchase will raise this to `quantity`
         min_stock: 5,
       })
-      .select()
+      .select(PRODUCT_COLS)
       .single();
 
     setCreatingProduct(false);
@@ -154,8 +156,9 @@ function NewPurchasePageContent() {
       return;
     }
 
-    setProducts((prev) => [...prev, product as Product]);
-    setCart((prev) => [...prev, { product: product as Product, quantity, unitCost }]);
+    const created = { ...(product as unknown as Product), purchase_price: unitCost };
+    setProducts((prev) => [...prev, created]);
+    setCart((prev) => [...prev, { product: created, quantity, unitCost }]);
 
     setNewProductName("");
     setNewProductCategory("");

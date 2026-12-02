@@ -22,6 +22,8 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { brand } from "@/lib/brand";
+import { PRODUCT_COLS, SALE_COLS } from "@/lib/cols";
+import { fetchProductCosts } from "@/lib/ownerCosts";
 import { formatEGP, formatDate, Product, Sale } from "@/lib/types";
 import { useLanguage } from "@/components/LanguageProvider";
 import { useRole } from "@/components/RoleProvider";
@@ -63,6 +65,8 @@ export default function DashboardPage() {
   }, [lang]);
 
   async function load() {
+    // الربح بيتقري من الـ view بتاعة المالك (للكاشير بترجّع صفر صفوف). في الـ legacy من جدول المبيعات.
+    const costSalesTable = brand.mode === "v2" ? "owner_sale_costs" : "sales";
     setLoading(true);
 
     const startOfDay = new Date();
@@ -85,21 +89,25 @@ export default function DashboardPage() {
       { data: weekSales },
       { data: weekItems },
       { data: returnsData },
+      productCosts,
+      { data: weekProfitData },
+      { data: returnsProfitData },
+      { data: returnItemsData },
     ] = await Promise.all([
       supabase
         .from("sales")
         .select("total")
         .eq("status", "completed")
         .gte("created_at", startOfDay.toISOString()),
-      supabase.from("products").select("*").eq("is_active", true),
+      supabase.from("products").select(PRODUCT_COLS).eq("is_active", true),
       supabase.from("customers").select("current_debt"),
       supabase
         .from("sales")
-        .select("*, customers(name)")
+        .select(`${SALE_COLS}, customers(name)`)
         .order("created_at", { ascending: false })
         .limit(5),
       supabase
-        .from("sales")
+        .from(costSalesTable)
         .select("profit")
         .eq("status", "completed")
         .gte("created_at", startOfMonth.toISOString()),
@@ -109,7 +117,7 @@ export default function DashboardPage() {
         .gte("expense_date", startOfMonth.toISOString().slice(0, 10)),
       supabase
         .from("sales")
-        .select("total, profit, created_at")
+        .select("total, created_at")
         .eq("status", "completed")
         .gte("created_at", sevenDaysAgo.toISOString()),
       supabase
@@ -120,21 +128,41 @@ export default function DashboardPage() {
       // المرتجعات (تتخصم من المبيعات والربح في يوم المرتجع)
       supabase
         .from("sale_returns")
-        .select("net_value, profit_reversed, created_at, sales!inner(status)")
+        .select("net_value, created_at, sales!inner(status)")
         .eq("sales.status", "completed")
         .gte("created_at", (startOfMonth < sevenDaysAgo ? startOfMonth : sevenDaysAgo).toISOString()),
+      fetchProductCosts(),
+      // ربح آخر 7 أيام (للمالك فقط: للكاشير الـ view بترجّع صفر صفوف)
+      supabase
+        .from(costSalesTable)
+        .select("profit, created_at")
+        .eq("status", "completed")
+        .gte("created_at", sevenDaysAgo.toISOString()),
+      // الربح اللي اتلغى بسبب المرتجعات
+      supabase
+        .from("owner_return_costs")
+        .select("profit_reversed, created_at")
+        .eq("sale_status", "completed")
+        .gte("created_at", (startOfMonth < sevenDaysAgo ? startOfMonth : sevenDaysAgo).toISOString()),
+      // الكميات المرتجعة آخر 7 أيام (بتتخصم من الأكثر مبيعًا). لو الجدول مش موجود (legacy) النتيجة فاضية.
+      supabase
+        .from("sale_return_items")
+        .select("product_name_snapshot, quantity, sale_returns!inner(created_at, sales!inner(status))")
+        .eq("sale_returns.sales.status", "completed")
+        .gte("sale_returns.created_at", sevenDaysAgo.toISOString()),
     ]);
 
     const retRows = (returnsData ?? []) as any[];
+    const retProfitRows = (returnsProfitData ?? []) as any[];
     const sumRet = (rows: any[], field: string) => rows.reduce((sum, r) => sum + Number(r[field]), 0);
 
     const todaySales =
       (todaySalesData ?? []).reduce((sum, s: any) => sum + Number(s.total), 0) -
       sumRet(retRows.filter((r) => new Date(r.created_at) >= startOfDay), "net_value");
     const todayInvoices = (todaySalesData ?? []).length;
-    const allProducts = (products ?? []) as Product[];
+    const allProducts = (products ?? []) as unknown as Product[];
     const inventoryValue = allProducts.reduce(
-      (sum, p) => sum + Number(p.purchase_price) * Number(p.current_stock),
+      (sum, p) => sum + (productCosts.get(p.id) ?? Number((p as any).purchase_price ?? 0)) * Number(p.current_stock),
       0
     );
     const totalDebts = (customers ?? []).reduce(
@@ -162,7 +190,7 @@ export default function DashboardPage() {
 
     const monthGrossProfit =
       (monthSales ?? []).reduce((sum, s: any) => sum + Number(s.profit), 0) -
-      sumRet(retRows.filter((r) => new Date(r.created_at) >= startOfMonth), "profit_reversed");
+      sumRet(retProfitRows.filter((r) => new Date(r.created_at) >= startOfMonth), "profit_reversed");
     const monthExpenses = (monthExpensesData ?? []).reduce(
       (sum, e: any) => sum + Number(e.amount),
       0
@@ -177,6 +205,8 @@ export default function DashboardPage() {
         (s: any) => new Date(s.created_at).toDateString() === key
       );
       const dayRet = retRows.filter((r) => new Date(r.created_at).toDateString() === key);
+      const dayProfitRows = (weekProfitData ?? []).filter((s: any) => new Date(s.created_at).toDateString() === key);
+      const dayRetProfit = retProfitRows.filter((r) => new Date(r.created_at).toDateString() === key);
       weekSeries.push({
         label: day.toLocaleDateString(
           lang === "ar" ? "ar-EG" : "en-US",
@@ -185,7 +215,7 @@ export default function DashboardPage() {
         sales:
           dayRows.reduce((sum: number, s: any) => sum + Number(s.total), 0) - sumRet(dayRet, "net_value"),
         profit:
-          dayRows.reduce((sum: number, s: any) => sum + Number(s.profit), 0) - sumRet(dayRet, "profit_reversed"),
+          dayProfitRows.reduce((sum: number, s: any) => sum + Number(s.profit), 0) - sumRet(dayRetProfit, "profit_reversed"),
       });
     }
 
@@ -196,7 +226,13 @@ export default function DashboardPage() {
       if (!name) continue;
       qtyByName.set(name, (qtyByName.get(name) ?? 0) + Number(it.quantity));
     }
+    for (const it of (returnItemsData ?? []) as any[]) {
+      const name = String(it.product_name_snapshot ?? "");
+      if (!name) continue;
+      qtyByName.set(name, (qtyByName.get(name) ?? 0) - Number(it.quantity));
+    }
     const topProducts = Array.from(qtyByName, ([name, qty]) => ({ name, qty }))
+      .filter((p) => p.qty > 0)
       .sort((a, b) => b.qty - a.qty)
       .slice(0, 3);
     const yesterdaySales = weekSeries[5]?.sales ?? 0;

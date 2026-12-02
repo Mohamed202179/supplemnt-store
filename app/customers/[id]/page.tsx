@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
+import { SALE_COLS } from "@/lib/cols";
 import { brand } from "@/lib/brand";
 import { ops, opError } from "@/lib/ops";
 import { Customer, Sale, Payment, PaymentMethod, formatEGP, formatDate, paymentMethodLabel } from "@/lib/types";
@@ -33,7 +34,7 @@ export default function CustomerDetailPage({ params }: { params: { id: string } 
       supabase.from("customers").select("*").eq("id", params.id).single(),
       supabase
         .from("sales")
-        .select("*")
+        .select(SALE_COLS)
         .eq("customer_id", params.id)
         .order("created_at", { ascending: false }),
       supabase
@@ -43,7 +44,7 @@ export default function CustomerDetailPage({ params }: { params: { id: string } 
         .order("created_at", { ascending: false }),
     ]);
     setCustomer((c as Customer) ?? null);
-    setSales((s ?? []) as Sale[]);
+    setSales((s ?? []) as unknown as Sale[]);
     setPayments((p ?? []) as Payment[]);
     setLoading(false);
   }

@@ -32,7 +32,7 @@ begin
   assert v_stock = 7, 'stock after sale should be 7, got ' || v_stock;
   select current_debt into v_debt from bfit.customers where id = v_cust;
   assert v_debt = 250, 'customer debt should be 250, got ' || v_debt;
-  assert (select profit from bfit.sales where id = v_sale) = 3*(200-120) - 50, 'profit wrong';
+  assert (select profit from bfit.owner_sale_costs where sale_id = v_sale) = 3*(200-120) - 50, 'profit wrong';
 
   -- بيع أكتر من المتاح لازم يفشل
   begin
@@ -41,6 +41,9 @@ begin
   exception when others then
     assert sqlerrm like '%غير متوفرة%', 'unexpected error: ' || sqlerrm;
   end;
+
+  -- التكلفة بتتقرا من الـ view بتاعة المالك
+  assert (select purchase_price from bfit.owner_product_costs where product_id = v_prod) = 120, 'owner_product_costs should expose the latest cost (120)';
 
   -- تحصيل 100 بإنستا باي: بترجّع id الدفعة وبتسجّل الطريقة والمتبقي بعدها
   v_pay := bfit.record_customer_payment(v_cust, 100, 'test', 'instapay');
@@ -65,9 +68,57 @@ begin
   assert (select payment_method from bfit.payments where id = v_pay) = 'cash', 'supplier payment method not saved';
   assert (select balance_after from bfit.payments where id = v_pay) = 70, 'supplier balance_after should be 70';
 
+  -- إلغاء دفعة المورد: المستحق يرجع 120، والدفعة تتعلّم ملغاة، وما ينفعش تتلغي مرتين
+  perform bfit.cancel_payment(v_pay);
+  assert (select status from bfit.payments where id = v_pay) = 'cancelled', 'supplier payment not cancelled';
+  assert (select current_debt from bfit.suppliers where id = v_sup) = 120, 'cancel_payment must restore supplier debt';
+  begin
+    perform bfit.cancel_payment(v_pay);
+    raise exception 'double cancel should have failed';
+  exception when others then
+    assert sqlerrm = 'الدفعة ملغاة بالفعل', 'unexpected error: ' || sqlerrm;
+  end;
+
   -- فاتورة آجلة بالكامل (مدفوع = 0): مفيش طريقة دفع حتى لو اتبعتت
   v_sale2 := bfit.create_sale(v_cust, null, jsonb_build_array(jsonb_build_object('product_id', v_prod, 'quantity', 1)), 0, 0, null, 'instapay');
   assert (select payment_method from bfit.sales where id = v_sale2) is null, 'unpaid sale must have null payment_method';
+
+  -- إلغاء دفعة عميل: الدين يرجع زي ما كان
+  v_debt := (select current_debt from bfit.customers where id = v_cust);
+  v_pay := bfit.record_customer_payment(v_cust, 1, null, 'cash');
+  assert (select current_debt from bfit.customers where id = v_cust) = v_debt - 1, 'payment should reduce debt';
+  perform bfit.cancel_payment(v_pay);
+  assert (select current_debt from bfit.customers where id = v_cust) = v_debt, 'cancel_payment must restore customer debt';
+
+  -- أسماء الأعضاء: الدالة بترجّع صفوف لعضو البراند
+  assert exists (select 1 from bfit.member_names()), 'member_names returned nothing';
+
+  -- إدارة الموظفين: القايمة بترجّع المالك، وماينفعش يعطّل نفسه، ولازم يفضل مالك نشط
+  assert (select count(*) from bfit.list_members()) >= 1, 'list_members returned nothing';
+  assert (select is_me from bfit.list_members() where is_me limit 1), 'list_members should flag current user';
+  begin
+    perform bfit.update_member(auth.uid(), 'owner', null, false);
+    raise exception 'self deactivate should have failed';
+  exception when others then
+    assert sqlerrm like 'ماينفعش%', 'unexpected error: ' || sqlerrm;
+  end;
+  begin
+    perform bfit.add_member('nobody-' || gen_random_uuid()::text || '@example.com', 'cashier');
+    raise exception 'unknown email should have failed';
+  exception when others then
+    assert sqlerrm = 'مفيش حساب بالإيميل ده', 'unexpected error: ' || sqlerrm;
+  end;
+
+  -- إقفال اليوم: الفرق بيتحسب على السيرفر، وطريقة دفع غلط بتتمنع
+  perform bfit.save_day_closing(current_date,
+    '[{"method":"cash","expected":1000,"counted":950},{"method":"instapay","expected":200,"counted":200}]'::jsonb, 'test');
+  assert (select (lines -> 0 ->> 'difference')::numeric from bfit.day_closings where closing_date = current_date) = -50, 'closing difference should be -50';
+  begin
+    perform bfit.save_day_closing(current_date, '[{"method":"paypal","expected":1,"counted":1}]'::jsonb);
+    raise exception 'bad method should have failed';
+  exception when others then
+    assert sqlerrm = 'طريقة دفع غير صحيحة', 'unexpected error: ' || sqlerrm;
+  end;
 
   raise notice '✅ كل الاختبارات نجحت';
 end;

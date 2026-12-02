@@ -28,6 +28,9 @@ create table if not exists platform.store_members (
 
 create index if not exists idx_store_members_store on platform.store_members(store_slug);
 
+-- تعطيل الموظف بدل مسحه: بيفقد الدخول فورًا، واسمه بيفضل ظاهر في سجل العمليات القديمة.
+alter table platform.store_members add column if not exists active boolean not null default true;
+
 -- RLS مفعّلة ومفيش أي سياسة ولا صلاحية جداول للمستخدمين: الجدولين مقفولين تمامًا.
 -- الدوال التحت (security definer) هي الوحيدة اللي بتقراهم.
 alter table platform.stores        enable row level security;
@@ -41,7 +44,7 @@ set search_path = platform, pg_temp
 as $$
   select exists (
     select 1 from platform.store_members
-    where user_id = auth.uid() and store_slug = p_store
+    where user_id = auth.uid() and store_slug = p_store and active
   );
 $$;
 
@@ -52,7 +55,7 @@ set search_path = platform, pg_temp
 as $$
   select exists (
     select 1 from platform.store_members
-    where user_id = auth.uid() and store_slug = p_store and role = 'owner'
+    where user_id = auth.uid() and store_slug = p_store and role = 'owner' and active
   );
 $$;
 
@@ -86,6 +89,7 @@ begin
   values (v_uid, p_store, p_role, p_full_name)
   on conflict (user_id, store_slug) do update
     set role = excluded.role,
+        active = true,
         full_name = coalesce(excluded.full_name, platform.store_members.full_name);
 end;
 $$;

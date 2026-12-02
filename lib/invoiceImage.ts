@@ -32,7 +32,7 @@ export interface InvoiceImageData {
   paymentLogoUrl?: string | null; // لوجو إنستا باي / فودافون كاش
   paymentStatusLabel: string;
   cancelled: boolean;
-  items: { name: string; qty: string; unit: string; total: string }[];
+  items: { name: string; qty: string; unit: string; total: string; imageUrl?: string | null }[]; // imageUrl: صورة المنتج (اختياري)
   rowsBefore: InvoiceImageRow[]; // الإجمالي الفرعي / الخصم
   total: string;
   rowsAfter: InvoiceImageRow[]; // المدفوع / المتبقي
@@ -95,6 +95,32 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
   });
 }
 
+/**
+ * صورة منتج (ممكن تكون على دومين تاني، زي Supabase Storage): بنجيبها بـ fetch (CORS) ونحوّلها لـ Blob URL
+ * عشان الـ Canvas مايتلوّثش ويقدر يطلّع PNG. لو فشلت (CORS / مهلة / مش صورة) بنرجّع null والفاتورة بتكمّل عادي.
+ */
+async function loadProductImage(url: string): Promise<{ img: HTMLImageElement; revoke: () => void } | null> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 6000);
+  try {
+    const res = await fetch(url, { mode: "cors", signal: ctl.signal });
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    if (!blob.type.startsWith("image/")) return null;
+    const objUrl = URL.createObjectURL(blob);
+    const img = await loadImage(objUrl);
+    if (!img || !img.naturalWidth) {
+      URL.revokeObjectURL(objUrl);
+      return null;
+    }
+    return { img, revoke: () => URL.revokeObjectURL(objUrl) };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** بيرسم الفاتورة. draw=false بيحسب الارتفاع بس (من غير رسم). بيرجّع الارتفاع الكلي. */
 function paint(
   ctx: Ctx,
@@ -102,6 +128,7 @@ function paint(
   family: string,
   logo: HTMLImageElement | null,
   payLogo: HTMLImageElement | null,
+  itemImgs: (HTMLImageElement | null)[],
   draw: boolean
 ): number {
   const R = W - P;
@@ -250,26 +277,67 @@ function paint(
   }
   y += 64;
 
-  for (const it of d.items) {
+  // صور المنتجات: بتظهر بس لو فيه صورة واحدة على الأقل اتحمّلت (غير كده الجدول بيفضل مضغوط زي الأول)
+  const hasImages = itemImgs.some(Boolean);
+  const THUMB = 76;
+  const THUMB_GAP = 14;
+  const nameR = hasImages ? NAME_R - THUMB - THUMB_GAP : NAME_R;
+  const nameW = hasImages ? NAME_W - THUMB - THUMB_GAP : NAME_W;
+
+  for (let idx = 0; idx < d.items.length; idx++) {
+    const it = d.items[idx];
     ctx.font = font(600, 28);
-    const lines = wrapText(ctx, it.name, NAME_W);
-    const rowH = lines.length * 40 + 34;
+    const lines = wrapText(ctx, it.name, nameW);
+    const textH = lines.length * 40 + 34;
+    const rowH = hasImages ? Math.max(textH, THUMB + 30) : textH;
+    const off = (rowH - textH) / 2; // بنوسّط النص رأسيًا مع الصورة
     if (draw) {
+      if (hasImages) {
+        const tx = NAME_R - THUMB;
+        const ty = y + (rowH - THUMB) / 2;
+        const img = itemImgs[idx];
+        ctx.save();
+        roundRect(ctx, tx, ty, THUMB, THUMB, 14);
+        ctx.clip();
+        if (img) {
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(tx, ty, THUMB, THUMB);
+          // contain: المنتج كله ظاهر من غير قص (الأغلفة فيها بيانات مهمة)
+          const pad = 4;
+          const scale = Math.min((THUMB - pad * 2) / img.naturalWidth, (THUMB - pad * 2) / img.naturalHeight);
+          const dw = img.naturalWidth * scale;
+          const dh = img.naturalHeight * scale;
+          ctx.drawImage(img, tx + (THUMB - dw) / 2, ty + (THUMB - dh) / 2, dw, dh);
+        } else {
+          // منتج من غير صورة: مربع بالحرف الأول
+          ctx.fillStyle = d.palette.c50;
+          ctx.fillRect(tx, ty, THUMB, THUMB);
+          ctx.fillStyle = d.palette.c600;
+          ctx.font = font(800, 34);
+          ctx.textAlign = "center";
+          ctx.fillText(Array.from(it.name.trim())[0] ?? "•", tx + THUMB / 2, ty + THUMB / 2 + 12);
+        }
+        ctx.restore();
+        ctx.strokeStyle = "#e5e7eb";
+        ctx.lineWidth = 2;
+        roundRect(ctx, tx, ty, THUMB, THUMB, 14);
+        ctx.stroke();
+      }
       ctx.fillStyle = INK;
       ctx.font = font(600, 28);
       ctx.textAlign = "right";
-      lines.forEach((ln, i) => ctx.fillText(ln, NAME_R, y + 44 + i * 40));
+      lines.forEach((ln, i) => ctx.fillText(ln, nameR, y + 44 + off + i * 40));
       ctx.textAlign = "center";
       ctx.font = font(600, 27);
-      ctx.fillText(it.qty, QTY_C, y + 44);
+      ctx.fillText(it.qty, QTY_C, y + 44 + off);
       ctx.textAlign = "right";
       ctx.fillStyle = GRAY;
       ctx.font = font(600, 26);
-      ctx.fillText(it.unit, UNIT_R, y + 44);
+      ctx.fillText(it.unit, UNIT_R, y + 44 + off);
       ctx.textAlign = "left";
       ctx.fillStyle = INK;
       ctx.font = font(800, 28);
-      ctx.fillText(it.total, TOTAL_L, y + 44);
+      ctx.fillText(it.total, TOTAL_L, y + 44 + off);
       ctx.strokeStyle = "#e5e7eb";
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -375,12 +443,24 @@ export async function renderInvoiceImage(d: InvoiceImageData): Promise<Blob> {
   }
   const [logo, payLogo] = await Promise.all([loadImage(d.logoUrl), d.paymentLogoUrl ? loadImage(d.paymentLogoUrl) : Promise.resolve(null)]);
 
+  // صور المنتجات (نفس الرابط بيتحمّل مرة واحدة). اللي يفشل بيتحط مكانه null.
+  const pending = new Map<string, Promise<{ img: HTMLImageElement; revoke: () => void } | null>>();
+  const loaded = await Promise.all(
+    d.items.map((it) => {
+      if (!it.imageUrl) return Promise.resolve(null);
+      if (!pending.has(it.imageUrl)) pending.set(it.imageUrl, loadProductImage(it.imageUrl));
+      return pending.get(it.imageUrl) as Promise<{ img: HTMLImageElement; revoke: () => void } | null>;
+    })
+  );
+  const itemImgs = loaded.map((l) => l?.img ?? null);
+  const revokeAll = () => loaded.forEach((l) => l?.revoke());
+
   const scratch = document.createElement("canvas");
   scratch.width = W;
   scratch.height = 10;
   const mctx = scratch.getContext("2d");
   if (!mctx) throw new Error("canvas unsupported");
-  const H = Math.ceil(paint(mctx, d, family, logo, payLogo, false));
+  const H = Math.ceil(paint(mctx, d, family, logo, payLogo, itemImgs, false));
 
   const canvas = document.createElement("canvas");
   canvas.width = W;
@@ -389,10 +469,14 @@ export async function renderInvoiceImage(d: InvoiceImageData): Promise<Blob> {
   if (!ctx) throw new Error("canvas unsupported");
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, W, H);
-  paint(ctx, d, family, logo, payLogo, true);
+  paint(ctx, d, family, logo, payLogo, itemImgs, true);
   if (d.cancelled) paintStamp(ctx, family, H);
 
   return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), "image/png");
+    canvas.toBlob((b) => {
+      revokeAll();
+      if (b) resolve(b);
+      else reject(new Error("toBlob failed"));
+    }, "image/png");
   });
 }

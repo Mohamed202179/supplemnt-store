@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ShoppingBag, Tag, ShoppingCart, Truck, CreditCard, BarChart3, Receipt, Settings, LogOut, LucideIcon } from "lucide-react";
+import { ChevronLeft, ShoppingBag, Tag, ShoppingCart, Truck, CreditCard, BarChart3, Receipt, Settings, Users, ClipboardCheck, LogOut, LucideIcon } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import PageHeader from "@/components/PageHeader";
 import { useLanguage } from "@/components/LanguageProvider";
 import { useRole } from "@/components/RoleProvider";
 import { TranslationKey } from "@/lib/i18n";
+import { brand } from "@/lib/brand";
 
 interface MoreItem {
   href: string;
@@ -15,6 +16,7 @@ interface MoreItem {
   labelKey: TranslationKey;
   descKey: TranslationKey;
   ownerOnly?: boolean;
+  v2Only?: boolean; // بيظهر في البراندات الجديدة بس
 }
 
 interface MoreSection {
@@ -43,11 +45,15 @@ const sections: MoreSection[] = [
       { href: "/debts", Icon: CreditCard, labelKey: "item_debts_label", descKey: "item_debts_desc" },
       { href: "/reports", Icon: BarChart3, labelKey: "item_reports_label", descKey: "item_reports_desc", ownerOnly: true },
       { href: "/expenses", Icon: Receipt, labelKey: "item_expenses_label", descKey: "item_expenses_desc", ownerOnly: true },
+      { href: "/closing", Icon: ClipboardCheck, labelKey: "item_closing_label", descKey: "item_closing_desc", ownerOnly: true, v2Only: true },
     ],
   },
   {
     titleKey: "more_section_account",
-    items: [{ href: "/settings", Icon: Settings, labelKey: "item_settings_label", descKey: "item_settings_desc" }],
+    items: [
+      { href: "/staff", Icon: Users, labelKey: "item_staff_label", descKey: "item_staff_desc", ownerOnly: true, v2Only: true },
+      { href: "/settings", Icon: Settings, labelKey: "item_settings_label", descKey: "item_settings_desc" },
+    ],
   },
 ];
 
@@ -66,7 +72,7 @@ export default function MorePage() {
       <PageHeader title={t("more_title")} />
       <div className="space-y-5 p-4">
         {sections.map((section) => {
-          const visibleItems = section.items.filter((item) => !item.ownerOnly || isOwner);
+          const visibleItems = section.items.filter((item) => (!item.ownerOnly || isOwner) && (!item.v2Only || brand.mode === "v2"));
           if (visibleItems.length === 0) return null;
           return (
             <div key={section.titleKey}>

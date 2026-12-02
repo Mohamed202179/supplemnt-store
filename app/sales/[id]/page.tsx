@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
+import { SALE_COLS, SALE_ITEM_COLS, SALE_RETURN_COLS, SALE_RETURN_ITEM_COLS } from "@/lib/cols";
 import { brand } from "@/lib/brand";
 import { ops, opError } from "@/lib/ops";
 import {
@@ -73,6 +74,8 @@ export default function SaleDetailPage({ params }: { params: { id: string } }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [sharing, setSharing] = useState(false);
+  const [itemImages, setItemImages] = useState<Record<string, string>>({}); // product_id -> رابط الصورة
+  const [withImages, setWithImages] = useState(true); // إظهار صور المنتجات في صورة الفاتورة (بيتحفظ على الجهاز)
   const imageRef = useRef<File | null>(null); // الصورة المجهّزة مسبقًا للمشاركة
   const [imageState, setImageState] = useState<"preparing" | "ready" | "failed">("preparing");
   const [imageErr, setImageErr] = useState("");
@@ -81,22 +84,64 @@ export default function SaleDetailPage({ params }: { params: { id: string } }) {
     load();
   }, [params.id]);
 
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("invoice_with_images") === "0") setWithImages(false);
+    } catch {
+      /* التخزين غير متاح: بنكمل بالافتراضي */
+    }
+  }, []);
+
+  function toggleImages(on: boolean) {
+    setWithImages(on);
+    try {
+      localStorage.setItem("invoice_with_images", on ? "1" : "0");
+    } catch {
+      /* مش مشكلة */
+    }
+  }
+
   async function load() {
     setLoading(true);
     const [{ data: s }, { data: it }] = await Promise.all([
-      supabase.from("sales").select("*").eq("id", params.id).single(),
-      supabase.from("sale_items").select("*").eq("sale_id", params.id),
+      supabase.from("sales").select(SALE_COLS).eq("id", params.id).single(),
+      supabase.from("sale_items").select(SALE_ITEM_COLS).eq("sale_id", params.id),
     ]);
-    setSale((s as Sale) ?? null);
-    setItems((it ?? []) as SaleItem[]);
+    setSale((s as unknown as Sale) ?? null);
+    setItems((it ?? []) as unknown as SaleItem[]);
+
+    // صور المنتجات للفاتورة: صورة المنتج نفسه، وإلا صورة المجموعة بتاعته. فشل الجلب مش بيأثر على الفاتورة.
+    try {
+      const productIds = Array.from(
+        new Set(((it ?? []) as unknown as SaleItem[]).map((x) => x.product_id).filter((x): x is string => !!x))
+      );
+      const images: Record<string, string> = {};
+      if (productIds.length > 0) {
+        const { data: prods } = await supabase.from("products").select("id, image_url, group_id").in("id", productIds);
+        const prodRows = (prods ?? []) as unknown as { id: string; image_url: string | null; group_id: string | null }[];
+        const groupIds = Array.from(new Set(prodRows.map((p) => p.group_id).filter((g): g is string => !!g)));
+        const groupImg = new Map<string, string | null>();
+        if (groupIds.length > 0) {
+          const { data: grps } = await supabase.from("product_groups").select("id, image_url").in("id", groupIds);
+          for (const g of (grps ?? []) as unknown as { id: string; image_url: string | null }[]) groupImg.set(g.id, g.image_url);
+        }
+        for (const p of prodRows) {
+          const url = p.image_url || (p.group_id ? groupImg.get(p.group_id) : null);
+          if (url) images[p.id] = url;
+        }
+      }
+      setItemImages(images);
+    } catch {
+      setItemImages({});
+    }
 
     if (brand.mode === "v2") {
-      const { data: rs } = await supabase.from("sale_returns").select("*").eq("sale_id", params.id).order("created_at");
-      const list = (rs ?? []) as SaleReturn[];
+      const { data: rs } = await supabase.from("sale_returns").select(SALE_RETURN_COLS).eq("sale_id", params.id).order("created_at");
+      const list = (rs ?? []) as unknown as SaleReturn[];
       setReturns(list);
       if (list.length > 0) {
-        const { data: ri } = await supabase.from("sale_return_items").select("*").in("return_id", list.map((r) => r.id));
-        setReturnItems((ri ?? []) as SaleReturnItem[]);
+        const { data: ri } = await supabase.from("sale_return_items").select(SALE_RETURN_ITEM_COLS).in("return_id", list.map((r) => r.id));
+        setReturnItems((ri ?? []) as unknown as SaleReturnItem[]);
       } else {
         setReturnItems([]);
       }
@@ -305,6 +350,7 @@ export default function SaleDetailPage({ params }: { params: { id: string } }) {
         qty: formatQty(it.quantity),
         unit: formatEGP(it.unit_price),
         total: formatEGP(it.line_total),
+        imageUrl: withImages && it.product_id ? itemImages[it.product_id] ?? null : null,
       })),
       rowsBefore,
       total: formatEGP(sale.total),
@@ -401,7 +447,7 @@ export default function SaleDetailPage({ params }: { params: { id: string } }) {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, sale, items, customer, returns]);
+  }, [loading, sale, items, customer, returns, withImages, itemImages]);
 
   // الطباعة: على التطبيق المثبّت على شاشة الآيفون window.print() مش بتشتغل،
   // فبنفتح قايمة المشاركة بصورة الفاتورة (فيها خيار "طباعة"). في باقي الحالات طباعة عادية.
@@ -552,14 +598,25 @@ export default function SaleDetailPage({ params }: { params: { id: string } }) {
           </p>
           <ul className="divide-y divide-gray-100 dark:divide-gray-800">
             {items.map((item) => (
-              <li key={item.id} className="py-2 text-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate text-gray-800 dark:text-gray-200">{item.product_name_snapshot}</span>
-                  <span className="shrink-0 font-bold text-gray-900 dark:text-gray-100">{formatEGP(item.line_total)}</span>
+              <li key={item.id} className="flex items-center gap-2.5 py-2 text-sm">
+                {item.product_id && itemImages[item.product_id] ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={itemImages[item.product_id]}
+                    alt=""
+                    loading="lazy"
+                    className="h-11 w-11 shrink-0 rounded-lg border border-gray-100 bg-white object-contain dark:border-gray-700"
+                  />
+                ) : null}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate text-gray-800 dark:text-gray-200">{item.product_name_snapshot}</span>
+                    <span className="shrink-0 font-bold text-gray-900 dark:text-gray-100">{formatEGP(item.line_total)}</span>
+                  </div>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    {formatQty(item.quantity)} × {formatEGP(item.unit_price)}
+                  </p>
                 </div>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  {formatQty(item.quantity)} × {formatEGP(item.unit_price)}
-                </p>
               </li>
             ))}
           </ul>
@@ -751,6 +808,12 @@ export default function SaleDetailPage({ params }: { params: { id: string } }) {
         )}
 
         {/* مشاركة وطباعة */}
+        {Object.keys(itemImages).length > 0 && (
+          <label className="flex items-center justify-between gap-2 rounded-xl border border-gray-100 bg-white px-3 py-2.5 text-xs font-semibold text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-200">
+            إظهار صور المنتجات في صورة الفاتورة
+            <input type="checkbox" checked={withImages} onChange={(e) => toggleImages(e.target.checked)} className="h-4 w-4" />
+          </label>
+        )}
         <div className="grid grid-cols-2 gap-2">
           <button
             onClick={() => void shareInvoice()}

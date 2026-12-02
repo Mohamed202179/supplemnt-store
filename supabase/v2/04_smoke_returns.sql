@@ -33,7 +33,7 @@ begin
   assert v_tp = 540, 'total_purchases after return 1 should be 540, got ' || v_tp;
   assert (select net_value from bfit.sale_returns where id = v_ret) = 180, 'net 180';
   assert (select refund_amount from bfit.sale_returns where id = v_ret) = 0, 'refund 0';
-  assert (select profit_reversed from bfit.sale_returns where id = v_ret) = 80, 'profit reversed 80';
+  assert (select profit_reversed from bfit.owner_return_costs where return_id = v_ret) = 80, 'profit reversed 80';
 
   -- مرتجع 2: وحدتين → صافي 360: 240 يتخصم من الدين و120 يتردّ
   v_ret := bfit.create_sale_return(v_sale, jsonb_build_array(jsonb_build_object('sale_item_id', v_item, 'quantity', 2)), null, 'instapay');

@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
+import { PRODUCT_COLS } from "@/lib/cols";
+import { withProductCosts } from "@/lib/ownerCosts";
 import { brand } from "@/lib/brand";
 import { ops, opError } from "@/lib/ops";
 import { formatEGP, formatDateTime, getStockStatus, MOVEMENT_TYPE_LABELS, Product, StockMovement } from "@/lib/types";
@@ -27,7 +29,7 @@ export default function ProductStockPage({ params }: { params: { id: string } })
   async function load() {
     setLoading(true);
     const [{ data: p }, { data: m }] = await Promise.all([
-      supabase.from("products").select("*, categories(name)").eq("id", params.id).single(),
+      supabase.from("products").select(`${PRODUCT_COLS}, categories(name)`).eq("id", params.id).single(),
       supabase
         .from("stock_movements")
         .select("*")
@@ -35,7 +37,7 @@ export default function ProductStockPage({ params }: { params: { id: string } })
         .order("created_at", { ascending: false })
         .limit(50),
     ]);
-    setProduct((p as Product) ?? null);
+    setProduct(p ? (await withProductCosts([p as unknown as Product]))[0] : null);
     setMovements((m ?? []) as StockMovement[]);
     if (p) setNewStock(String(p.current_stock));
     setLoading(false);

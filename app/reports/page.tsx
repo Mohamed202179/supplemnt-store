@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 import { formatEGP, getStockStatus, Product, Customer, PAYMENT_METHODS } from "@/lib/types";
 import { brand } from "@/lib/brand";
+import { PRODUCT_COLS } from "@/lib/cols";
+import { withProductCosts } from "@/lib/ownerCosts";
 import PaymentMethodIcon from "@/components/PaymentMethodIcon";
 import PageHeader from "@/components/PageHeader";
 import OwnerGate from "@/components/OwnerGate";
@@ -75,20 +77,21 @@ function ReportsPageContent() {
 
   async function loadStatic() {
     const [{ data: prods }, { data: custs }] = await Promise.all([
-      supabase.from("products").select("*").eq("is_active", true),
+      supabase.from("products").select(PRODUCT_COLS).eq("is_active", true),
       supabase.from("customers").select("*").gt("current_debt", 0).order("current_debt", { ascending: false }),
     ]);
-    setProducts((prods ?? []) as Product[]);
+    setProducts(await withProductCosts((prods ?? []) as unknown as Product[]));
     setCustomers((custs ?? []) as Customer[]);
   }
 
   async function loadReports() {
     setLoading(true);
 
-    const [{ data: sales }, { data: expenses }, { data: saleItems }, { data: returnsData }] = await Promise.all([
+    const costSalesTable = brand.mode === "v2" ? "owner_sale_costs" : "sales"; // الربح من الـ view بتاعة المالك
+    const [{ data: sales }, { data: expenses }, { data: saleItems }, { data: returnsData }, { data: profitRows }, { data: retProfitData }, { data: returnItemsData }] = await Promise.all([
       supabase
         .from("sales")
-        .select("total, profit")
+        .select("total")
         .eq("status", "completed")
         .gte("created_at", startISO)
         .lte("created_at", endISO),
@@ -105,21 +108,40 @@ function ReportsPageContent() {
         .lte("sales.created_at", endISO),
       supabase
         .from("sale_returns")
-        .select("net_value, profit_reversed, sales!inner(status)")
+        .select("net_value, sales!inner(status)")
         .eq("sales.status", "completed")
         .gte("created_at", startISO)
         .lte("created_at", endISO),
+      supabase
+        .from(costSalesTable)
+        .select("profit")
+        .eq("status", "completed")
+        .gte("created_at", startISO)
+        .lte("created_at", endISO),
+      supabase
+        .from("owner_return_costs")
+        .select("profit_reversed")
+        .eq("sale_status", "completed")
+        .gte("created_at", startISO)
+        .lte("created_at", endISO),
+      // المنتجات المرتجعة في الفترة (بتتخصم من الأكثر مبيعًا). في legacy الجدول مش موجود فالنتيجة فاضية.
+      supabase
+        .from("sale_return_items")
+        .select("product_name_snapshot, quantity, line_total, sale_returns!inner(created_at, sales!inner(status))")
+        .eq("sale_returns.sales.status", "completed")
+        .gte("sale_returns.created_at", startISO)
+        .lte("sale_returns.created_at", endISO),
     ]);
 
     // المرتجعات بتتخصم من المبيعات والربح في الفترة
     const retRows = (returnsData ?? []) as any[];
     const returnsNet = retRows.reduce((sum, r) => sum + Number(r.net_value), 0);
-    const returnsProfit = retRows.reduce((sum, r) => sum + Number(r.profit_reversed), 0);
+    const returnsProfit = ((retProfitData ?? []) as any[]).reduce((sum, r) => sum + Number(r.profit_reversed), 0);
 
     const salesRows = sales ?? [];
     setSalesTotal(salesRows.reduce((sum: number, s: any) => sum + Number(s.total), 0) - returnsNet);
     setInvoiceCount(salesRows.length);
-    setGrossProfit(salesRows.reduce((sum: number, s: any) => sum + Number(s.profit), 0) - returnsProfit);
+    setGrossProfit(((profitRows ?? []) as any[]).reduce((sum: number, s: any) => sum + Number(s.profit), 0) - returnsProfit);
     setExpensesTotal((expenses ?? []).reduce((sum: number, e: any) => sum + Number(e.amount), 0));
 
     const grouped = new Map<string, TopProduct>();
@@ -130,7 +152,19 @@ function ReportsPageContent() {
       existing.revenue += Number(row.line_total);
       grouped.set(key, existing);
     }
-    setTopProducts(Array.from(grouped.values()).sort((a, b) => b.quantity - a.quantity).slice(0, 5));
+    for (const row of (returnItemsData ?? []) as any[]) {
+      const key = row.product_name_snapshot;
+      const existing = grouped.get(key) ?? { name: key, quantity: 0, revenue: 0 };
+      existing.quantity -= Number(row.quantity);
+      existing.revenue -= Number(row.line_total);
+      grouped.set(key, existing);
+    }
+    setTopProducts(
+      Array.from(grouped.values())
+        .filter((p) => p.quantity > 0)
+        .sort((a, b) => b.quantity - a.quantity)
+        .slice(0, 5)
+    );
 
     // حركة الفلوس حسب طريقة الدفع (البراندات الجديدة بس: الأعمدة مش موجودة في legacy)
     if (brand.mode === "v2") {

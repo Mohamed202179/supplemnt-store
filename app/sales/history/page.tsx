@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
+import { SALE_COLS } from "@/lib/cols";
+import { brand } from "@/lib/brand";
 import { formatEGP, Sale } from "@/lib/types";
 import { useTheme } from "@/components/ThemeProvider";
 import {
@@ -33,13 +35,16 @@ type SortOrder = "newest" | "oldest";
 type SaleRow = Omit<Sale, "customers"> & {
   customers?: { name: string; phone?: string | null } | null;
   sale_items?: { product_name_snapshot: string; quantity: number }[] | null;
+  sale_returns?: { net_value: number }[] | null; // المرتجعات على الفاتورة (البراندات الجديدة)
 };
 
 const LOAD_LIMIT = 200;
 const MAX_ITEMS_SHOWN = 3;
 
-const EXTENDED_SELECT = "*, customers(name, phone), sale_items(product_name_snapshot, quantity)";
-const BASIC_SELECT = "*, customers(name)";
+const EXTENDED_SELECT = `${SALE_COLS}, customers(name, phone), sale_items(product_name_snapshot, quantity)${
+  brand.mode === "v2" ? ", sale_returns(net_value)" : ""
+}`;
+const BASIC_SELECT = `${SALE_COLS}, customers(name)`;
 
 // Local-time "YYYY-MM-DD" key, comparable with <input type="date"> values.
 function localDateKey(iso: string): string {
@@ -341,6 +346,9 @@ export default function SalesHistoryPage() {
               const extra = items.length - shown.length;
               const customerName = s.customers?.name || s.customer_name_snapshot || "عميل نقدي";
               const phone = s.customers?.phone;
+              // مرتجع على الفاتورة (الفواتير الملغاة مالهاش مرتجع محسوب)
+              const returned = cancelled ? 0 : (s.sale_returns ?? []).reduce((sum, r) => sum + Number(r.net_value), 0);
+              const netTotal = Number(s.total) - returned;
               return (
                 <li key={s.id}>
                   <Link
@@ -364,6 +372,11 @@ export default function SalesHistoryPage() {
                             {cancelled ? <XCircle className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
                             {cancelled ? "ملغاة" : "مكتملة"}
                           </span>
+                          {returned > 0 && (
+                            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                              مرتجع
+                            </span>
+                          )}
                         </div>
                         <ChevronLeft className="h-5 w-5 shrink-0 text-gray-400 dark:text-gray-500 md:hidden" />
                       </div>
@@ -426,10 +439,15 @@ export default function SalesHistoryPage() {
                         }`}
                       >
                         <div className="min-w-0">
-                          <p className="text-xs text-gray-600 dark:text-gray-300">الإجمالي</p>
+                          <p className="text-xs text-gray-600 dark:text-gray-300">{returned > 0 ? "الصافي بعد المرتجع" : "الإجمالي"}</p>
                           <p className="truncate text-lg font-extrabold text-gray-900 dark:text-gray-100">
-                            {formatEGP(s.total)}
+                            {formatEGP(returned > 0 ? netTotal : s.total)}
                           </p>
+                          {returned > 0 && (
+                            <p className="truncate text-[11px] text-gray-500 dark:text-gray-400">
+                              الأصلي {formatEGP(s.total)} · مرتجع {formatEGP(returned)}
+                            </p>
+                          )}
                         </div>
                         <span
                           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${

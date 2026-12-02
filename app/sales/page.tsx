@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase/client";
+import { PRODUCT_COLS } from "@/lib/cols";
 import { brand } from "@/lib/brand";
 import { ops, opError } from "@/lib/ops";
 import { formatEGP, getStockStatus, CartLine, Customer, Product, ProductGroup, PAYMENT_METHODS, PaymentMethod } from "@/lib/types";
@@ -58,10 +59,10 @@ export default function SalesPage() {
       .then(({ data }) => setCustomers((data ?? []) as Customer[]));
     supabase
       .from("products")
-      .select("*, categories(name)")
+      .select(`${PRODUCT_COLS}, categories(name)`)
       .eq("is_active", true)
       .order("name")
-      .then(({ data }) => setProducts((data ?? []) as Product[]));
+      .then(({ data }) => setProducts((data ?? []) as unknown as Product[]));
     supabase
       .from("product_groups")
       .select("*")

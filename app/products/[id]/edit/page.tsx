@@ -6,6 +6,8 @@ import { Product } from "@/lib/types";
 import PageHeader from "@/components/PageHeader";
 import ProductForm from "@/components/ProductForm";
 import OwnerGate from "@/components/OwnerGate";
+import { PRODUCT_COLS } from "@/lib/cols";
+import { withProductCosts } from "@/lib/ownerCosts";
 
 function EditProductPageContent({ params }: { params: { id: string } }) {
   const [product, setProduct] = useState<Product | null>(null);
@@ -14,14 +16,14 @@ function EditProductPageContent({ params }: { params: { id: string } }) {
   useEffect(() => {
     supabase
       .from("products")
-      .select("*")
+      .select(PRODUCT_COLS)
       .eq("id", params.id)
       .single()
-      .then(({ data, error }) => {
+      .then(async ({ data, error }) => {
         if (error || !data) {
           setNotFound(true);
         } else {
-          setProduct(data as Product);
+          setProduct((await withProductCosts([data as unknown as Product]))[0]);
         }
       });
   }, [params.id]);

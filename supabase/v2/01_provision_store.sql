@@ -232,6 +232,31 @@ begin
   alter table __S__.payments add column if not exists payment_method text;
   -- المتبقي من المديونية بعد الدفعة دي (للإيصال). الدفعات القديمة null.
   alter table __S__.payments add column if not exists balance_after numeric(12,2);
+  -- إلغاء الدفعة: بتفضل في السجل بحالة cancelled (مش بتتمسح)
+  alter table __S__.payments add column if not exists status text not null default 'active';
+  alter table __S__.payments add column if not exists cancelled_at timestamptz;
+  alter table __S__.payments add column if not exists cancelled_by uuid;
+  do $$
+  begin
+    if not exists (select 1 from pg_constraint
+                   where conname = 'payments_status_check' and conrelid = '__S__.payments'::regclass) then
+      alter table __S__.payments add constraint payments_status_check check (status in ('active', 'cancelled'));
+    end if;
+  end;
+  $$;
+
+  -- تسجيل مين عمل كل عملية (auth.uid() وقت التنفيذ). العمليات القديمة بتفضل null = غير معروف.
+  do $$
+  declare t text;
+  begin
+    foreach t in array array['sales', 'purchases', 'payments', 'sale_returns', 'expenses', 'stock_movements'] loop
+      execute format('alter table __S__.%I add column if not exists created_by uuid', t);
+      execute format('alter table __S__.%I alter column created_by set default auth.uid()', t);
+    end loop;
+  end;
+  $$;
+  alter table __S__.sales     add column if not exists cancelled_by uuid;
+  alter table __S__.purchases add column if not exists cancelled_by uuid;
   do $$
   begin
     if not exists (select 1 from pg_constraint
@@ -369,6 +394,41 @@ begin
   create policy owner_read on __S__.purchases      for select to authenticated using (platform.is_owner('__SLUG__'));
   create policy owner_read on __S__.purchase_items for select to authenticated using (platform.is_owner('__SLUG__'));
 
+  -- ================= إقفال اليوم (مالك فقط) =================
+  -- كل إقفال = لقطة ثابتة للأرقام وقت الإقفال (lines): لكل طريقة دفع (cash / instapay / wallet)
+  -- رصيد أول المدة + الحركات + المتوقع + المعدود + الفرق. القراءة للمالك، والكتابة عبر save_day_closing فقط.
+  create table if not exists __S__.day_closings (
+    id           uuid primary key default gen_random_uuid(),
+    closing_date date not null unique,
+    lines        jsonb not null,
+    note         text,
+    created_by   uuid,
+    created_at   timestamptz not null default now(),
+    updated_at   timestamptz not null default now()
+  );
+  alter table __S__.day_closings enable row level security;
+  create policy owner_read on __S__.day_closings for select to authenticated using (platform.is_owner('__SLUG__'));
+
+  -- ================= أعمدة التكلفة والربح (للمالك فقط) =================
+  -- التكلفة والربح بيتقروا من الـ views دي بس. الـ view بتشتغل بصلاحية صاحبها (مش الكاشير)
+  -- وبترجّع صفوف للمالك بس (platform.is_owner)، فالكاشير بيشوف صفر صفوف.
+  -- لما يتفعّل platform.lock_costs: الأعمدة الأصلية نفسها بتتقفل عن الأعضاء (06_cost_lock.sql).
+  create or replace view __S__.owner_product_costs as
+    select id as product_id, purchase_price
+      from __S__.products
+     where platform.is_owner('__SLUG__');
+
+  create or replace view __S__.owner_sale_costs as
+    select id as sale_id, profit, status, created_at
+      from __S__.sales
+     where platform.is_owner('__SLUG__');
+
+  create or replace view __S__.owner_return_costs as
+    select r.id as return_id, r.sale_id, r.profit_reversed, r.created_at, s.status as sale_status
+      from __S__.sale_returns r
+      join __S__.sales s on s.id = r.sale_id
+     where platform.is_owner('__SLUG__');
+
   -- ================= GRANTS =================
   revoke all on all tables    in schema __S__ from public, anon, authenticated;
   revoke all on all sequences in schema __S__ from public, anon, authenticated;
@@ -382,6 +442,15 @@ begin
   grant update (name, phone, notes) on __S__.customers to authenticated;
   grant insert, delete on __S__.suppliers to authenticated;
   grant update (name, phone, company, notes) on __S__.suppliers to authenticated;
+
+  -- لو قفل التكلفة متفعّل للبراند ده (06_cost_lock.sql) بنرجّعه بعد الـ grants اللي فوق
+  do $$
+  begin
+    if to_regprocedure('platform.apply_cost_lock(text)') is not null then
+      perform platform.apply_cost_lock('__SLUG__');
+    end if;
+  end;
+  $$;
 
   -- ================= RPC: العمليات المالية =================
 
@@ -563,7 +632,7 @@ begin
       end if;
     end loop;
 
-    update sales set status = 'cancelled', cancelled_at = now() where id = p_sale_id;
+    update sales set status = 'cancelled', cancelled_at = now(), cancelled_by = auth.uid() where id = p_sale_id;
 
     if v_sale.customer_id is not null then
       update customers
@@ -840,7 +909,7 @@ begin
       end if;
     end loop;
 
-    update purchases set status = 'cancelled', cancelled_at = now() where id = p_purchase_id;
+    update purchases set status = 'cancelled', cancelled_at = now(), cancelled_by = auth.uid() where id = p_purchase_id;
 
     if v_pur.supplier_id is not null then
       update suppliers
@@ -939,6 +1008,175 @@ begin
   end;
   $$;
 
+  -- ---- إلغاء دفعة (owner): بترجّع المبلغ على مديونية العميل / المورد وبتعلّم الدفعة cancelled ----
+  create or replace function __S__.cancel_payment(p_payment_id uuid)
+  returns void
+  language plpgsql security definer
+  set search_path = __S__, pg_temp
+  as $$
+  declare
+    v_pay record;
+  begin
+    if not platform.is_owner('__SLUG__') then raise exception 'غير مصرح'; end if;
+
+    select * into v_pay from payments where id = p_payment_id for update;
+    if not found then raise exception 'الدفعة غير موجودة'; end if;
+    if v_pay.status = 'cancelled' then raise exception 'الدفعة ملغاة بالفعل'; end if;
+
+    if v_pay.customer_id is not null then
+      perform 1 from customers where id = v_pay.customer_id for update;
+      update customers
+         set current_debt = current_debt + v_pay.amount, last_transaction_at = now()
+       where id = v_pay.customer_id;
+    elsif v_pay.supplier_id is not null then
+      perform 1 from suppliers where id = v_pay.supplier_id for update;
+      update suppliers
+         set current_debt = current_debt + v_pay.amount, total_paid = greatest(0, total_paid - v_pay.amount)
+       where id = v_pay.supplier_id;
+    end if;
+
+    update payments set status = 'cancelled', cancelled_at = now(), cancelled_by = auth.uid()
+     where id = p_payment_id;
+  end;
+  $$;
+
+  -- ---- أسماء أعضاء البراند (لعرض "بواسطة فلان"): الاسم المسجّل أو بداية الإيميل ----
+  create or replace function __S__.member_names()
+  returns table (user_id uuid, name text)
+  language sql stable security definer
+  set search_path = __S__, pg_temp
+  as $$
+    select m.user_id, coalesce(nullif(trim(m.full_name), ''), split_part(u.email, '@', 1))
+      from platform.store_members m
+      join auth.users u on u.id = m.user_id
+     where m.store_slug = '__SLUG__' and platform.is_member('__SLUG__');
+  $$;
+
+  -- ================= حفظ إقفال اليوم (مالك فقط) =================
+  -- بتتحقق من الدور وطرق الدفع، وبتحسب الفرق (المعدود - المتوقع) على السيرفر، وبتحدّث نفس اليوم لو اتقفل قبل كده.
+  create or replace function __S__.save_day_closing(p_date date, p_lines jsonb, p_note text default null)
+  returns uuid
+  language plpgsql security definer
+  set search_path = __S__, pg_temp
+  as $$
+  declare
+    v_id       uuid;
+    v_line     jsonb;
+    v_clean    jsonb := '[]'::jsonb;
+    v_method   text;
+    v_expected numeric;
+    v_counted  numeric;
+  begin
+    if not platform.is_owner('__SLUG__') then raise exception 'غير مصرح'; end if;
+    if p_date is null then raise exception 'اختار تاريخ الإقفال'; end if;
+    if p_date > current_date + 1 then raise exception 'تاريخ غير صحيح'; end if;
+    if p_lines is null or jsonb_typeof(p_lines) <> 'array'
+       or jsonb_array_length(p_lines) = 0 or jsonb_array_length(p_lines) > 4 then
+      raise exception 'بيانات الإقفال غير صحيحة';
+    end if;
+
+    for v_line in select * from jsonb_array_elements(p_lines) loop
+      v_method := v_line ->> 'method';
+      if v_method is null or v_method not in ('cash', 'instapay', 'wallet') then
+        raise exception 'طريقة دفع غير صحيحة';
+      end if;
+      v_expected := coalesce((v_line ->> 'expected')::numeric, 0);
+      v_counted  := (v_line ->> 'counted')::numeric;
+      if v_counted is null or v_counted < 0 then raise exception 'اكتب المبلغ المعدود لكل طريقة'; end if;
+      v_clean := v_clean || jsonb_build_array(
+        v_line || jsonb_build_object('difference', round(v_counted - v_expected, 2))
+      );
+    end loop;
+
+    insert into day_closings (closing_date, lines, note, created_by, updated_at)
+    values (p_date, v_clean, nullif(trim(p_note), ''), auth.uid(), now())
+    on conflict (closing_date) do update
+      set lines = excluded.lines, note = excluded.note, created_by = auth.uid(), updated_at = now()
+    returning id into v_id;
+
+    return v_id;
+  end;
+  $$;
+
+  -- ================= إدارة الموظفين (للمالك فقط) =================
+  -- قايمة أعضاء المتجر (النشطين والمعطّلين) مع الإيميل وآخر دخول
+  create or replace function __S__.list_members()
+  returns table (user_id uuid, email text, full_name text, role text, active boolean,
+                 created_at timestamptz, last_sign_in_at timestamptz, is_me boolean)
+  language plpgsql stable security definer
+  set search_path = __S__, pg_temp
+  as $$
+  begin
+    if not platform.is_owner('__SLUG__') then raise exception 'غير مصرح'; end if;
+    return query
+      select m.user_id, u.email::text, m.full_name, m.role, m.active,
+             m.created_at, u.last_sign_in_at, (m.user_id = auth.uid())
+        from platform.store_members m
+        join auth.users u on u.id = m.user_id
+       where m.store_slug = '__SLUG__'
+       order by m.active desc, (m.role = 'owner') desc, m.created_at;
+  end;
+  $$;
+
+  -- إضافة حساب موجود بالفعل (الإيميل متسجّل في Authentication) كعضو في المتجر
+  create or replace function __S__.add_member(p_email text, p_role text, p_full_name text default null)
+  returns uuid
+  language plpgsql security definer
+  set search_path = __S__, pg_temp
+  as $$
+  declare
+    v_uid uuid;
+  begin
+    if not platform.is_owner('__SLUG__') then raise exception 'غير مصرح'; end if;
+    if p_role is null or p_role not in ('owner', 'cashier') then raise exception 'دور غير صحيح'; end if;
+
+    select id into v_uid from auth.users where lower(email) = lower(trim(p_email));
+    if v_uid is null then raise exception 'مفيش حساب بالإيميل ده'; end if;
+
+    if exists (select 1 from platform.store_members where user_id = v_uid and store_slug = '__SLUG__') then
+      raise exception 'الحساب ده عضو بالفعل في المتجر (لو معطّل فعّله من القايمة)';
+    end if;
+
+    insert into platform.store_members (user_id, store_slug, role, full_name, active)
+    values (v_uid, '__SLUG__', p_role, nullif(trim(p_full_name), ''), true);
+    return v_uid;
+  end;
+  $$;
+
+  -- تعديل الاسم / الدور / التفعيل. ماينفعش المالك يغيّر دوره أو يعطّل نفسه، ولازم يفضل مالك نشط واحد على الأقل.
+  create or replace function __S__.update_member(p_user_id uuid, p_role text, p_full_name text, p_active boolean)
+  returns void
+  language plpgsql security definer
+  set search_path = __S__, pg_temp
+  as $$
+  declare
+    v_m      record;
+    v_owners int;
+  begin
+    if not platform.is_owner('__SLUG__') then raise exception 'غير مصرح'; end if;
+    if p_role is null or p_role not in ('owner', 'cashier') then raise exception 'دور غير صحيح'; end if;
+    if p_active is null then raise exception 'حالة غير صحيحة'; end if;
+
+    select * into v_m from platform.store_members
+     where user_id = p_user_id and store_slug = '__SLUG__' for update;
+    if not found then raise exception 'العضو غير موجود'; end if;
+
+    if p_user_id = auth.uid() and (p_role <> v_m.role or p_active = false) then
+      raise exception 'ماينفعش تغيّر دورك أو تعطّل حسابك بنفسك';
+    end if;
+
+    if v_m.role = 'owner' and v_m.active and (p_role <> 'owner' or p_active = false) then
+      select count(*) into v_owners from platform.store_members
+       where store_slug = '__SLUG__' and role = 'owner' and active and user_id <> p_user_id;
+      if v_owners = 0 then raise exception 'لازم يفضل مالك نشط واحد على الأقل'; end if;
+    end if;
+
+    update platform.store_members
+       set role = p_role, full_name = nullif(trim(p_full_name), ''), active = p_active
+     where user_id = p_user_id and store_slug = '__SLUG__';
+  end;
+  $$;
+
   -- ---- دور المستخدم الحالي في البراند (الواجهة بتستخدمه بدل جدول profiles) ----
   create or replace function __S__.my_role()
   returns text
@@ -946,7 +1184,7 @@ begin
   set search_path = __S__, pg_temp
   as $$
     select role from platform.store_members
-     where user_id = auth.uid() and store_slug = '__SLUG__';
+     where user_id = auth.uid() and store_slug = '__SLUG__' and active;
   $$;
 
   -- صلاحيات تنفيذ الدوال: المسجّلين فقط

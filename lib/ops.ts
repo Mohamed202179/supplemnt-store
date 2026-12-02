@@ -3,6 +3,7 @@
 // البيانات (Transaction واحدة، قفل للصفوف، فحص صلاحيات). مش بتستخدم في Daily Dose.
 // ============================================================
 import { supabase } from "@/lib/supabase/client";
+import type { Member } from "@/lib/staffApi";
 
 /** رسالة مناسبة للعرض. رسائل RAISE EXCEPTION من القاعدة (P0001) عربي جاهز؛ غيرها عام. */
 export function opError(e: unknown): string {
@@ -68,6 +69,13 @@ export const ops = {
   customerPayment: (customerId: string, amount: number, note: string | null = null, method: string | null = null) =>
     rpc<string>("record_customer_payment", { p_customer_id: customerId, p_amount: amount, p_note: note, p_method: method }),
 
+  listMembers: () => rpc<Member[]>("list_members", {}),
+  addMember: (email: string, role: "owner" | "cashier", fullName: string | null) =>
+    rpc<string>("add_member", { p_email: email, p_role: role, p_full_name: fullName }),
+  updateMember: (userId: string, role: "owner" | "cashier", fullName: string | null, active: boolean) =>
+    rpc("update_member", { p_user_id: userId, p_role: role, p_full_name: fullName, p_active: active }),
+  saveDayClosing: (date: string, lines: unknown[], note: string | null) =>
+    rpc<string>("save_day_closing", { p_date: date, p_lines: lines, p_note: note }),
   cancelPayment: (paymentId: string) => rpc("cancel_payment", { p_payment_id: paymentId }),
   supplierPayment: (supplierId: string, amount: number, note: string | null = null, method: string | null = null) =>
     rpc<string>("record_supplier_payment", { p_supplier_id: supplierId, p_amount: amount, p_note: note, p_method: method }),

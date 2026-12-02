@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase/client";
+import { PRODUCT_COLS } from "@/lib/cols";
+import { withProductCosts } from "@/lib/ownerCosts";
 import { formatEGP, getStockStatus, Product, ProductGroup } from "@/lib/types";
 import PageHeader from "@/components/PageHeader";
 import StockBadge from "@/components/StockBadge";
@@ -39,12 +41,12 @@ export default function InventoryPage() {
     const [{ data: prods }, { data: grps }] = await Promise.all([
       supabase
         .from("products")
-        .select("*, categories(name)")
+        .select(`${PRODUCT_COLS}, categories(name)`)
         .eq("is_active", true)
         .order("current_stock", { ascending: true }),
       supabase.from("product_groups").select("*, categories(name)").order("name"),
     ]);
-    setProducts((prods ?? []) as Product[]);
+    setProducts(await withProductCosts((prods ?? []) as unknown as Product[]));
     setGroups((grps ?? []) as ProductGroup[]);
     setLoading(false);
   }

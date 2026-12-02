@@ -4,6 +4,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase/client";
+import { PRODUCT_COLS } from "@/lib/cols";
+import { withProductCosts } from "@/lib/ownerCosts";
 import { formatEGP, getStockStatus, Product, Category, ProductGroup } from "@/lib/types";
 import PageHeader from "@/components/PageHeader";
 import StockBadge from "@/components/StockBadge";
@@ -138,14 +140,14 @@ function ProductsPageContent() {
       await Promise.all([
         supabase
           .from("products")
-          .select("*, categories(name)")
+          .select(`${PRODUCT_COLS}, categories(name)`)
           .eq("is_active", true)
           .order("created_at", { ascending: false }),
         supabase.from("product_groups").select("*, categories(name)").order("name"),
         supabase.from("categories").select("*").order("name"),
       ]);
 
-    setProducts((prods ?? []) as Product[]);
+    setProducts(await withProductCosts((prods ?? []) as unknown as Product[]));
     setGroups((grps ?? []) as ProductGroup[]);
     setCategories((cats ?? []) as Category[]);
     setLoading(false);
