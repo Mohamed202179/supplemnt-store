@@ -62,7 +62,7 @@ export default function SalesPage() {
       .select(`${PRODUCT_COLS}, categories(name)`)
       .eq("is_active", true)
       .order("name")
-      .then(({ data }) => setProducts((data ?? []) as unknown as Product[]));
+      .then(({ data }: any) => setProducts((data ?? []) as unknown as Product[]));
     supabase
       .from("product_groups")
       .select("*")

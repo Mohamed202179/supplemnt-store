@@ -50,7 +50,7 @@ function NewPurchasePageContent() {
       .select(`${PRODUCT_COLS}, categories(name)`)
       .eq("is_active", true)
       .order("name")
-      .then(async ({ data }) => setProducts(await withProductCosts((data ?? []) as unknown as Product[])));
+      .then(async ({ data }: any) => setProducts(await withProductCosts((data ?? []) as unknown as Product[])));
     supabase.from("categories").select("*").order("name").then(({ data }) => setCategories((data ?? []) as Category[]));
   }, []);
 

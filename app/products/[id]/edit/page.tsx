@@ -19,7 +19,7 @@ function EditProductPageContent({ params }: { params: { id: string } }) {
       .select(PRODUCT_COLS)
       .eq("id", params.id)
       .single()
-      .then(async ({ data, error }) => {
+      .then(async ({ data, error }: any) => {
         if (error || !data) {
           setNotFound(true);
         } else {
