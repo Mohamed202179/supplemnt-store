@@ -7,13 +7,21 @@ import { supabase } from "@/lib/supabase/client";
 import { SALE_COLS } from "@/lib/cols";
 import { brand } from "@/lib/brand";
 import { ops, opError } from "@/lib/ops";
-import { Customer, Sale, Payment, PaymentMethod, formatEGP, formatDate, paymentMethodLabel } from "@/lib/types";
+import { Customer, CustomerDebt, Sale, Payment, PaymentMethod, formatEGP, formatDate, paymentMethodLabel } from "@/lib/types";
 import PageHeader from "@/components/PageHeader";
 import PaymentMethodPicker from "@/components/PaymentMethodPicker";
 import PaymentMethodIcon from "@/components/PaymentMethodIcon";
+import AddDebtForm from "@/components/AddDebtForm";
+import { useRole } from "@/components/RoleProvider";
+import { useMemberNames } from "@/lib/useMemberNames";
 
 export default function CustomerDetailPage({ params }: { params: { id: string } }) {
   const router = useRouter();
+  const { isOwner } = useRole();
+  const names = useMemberNames();
+  const [debts, setDebts] = useState<CustomerDebt[]>([]);
+  const [showDebtForm, setShowDebtForm] = useState(false);
+  const [notice, setNotice] = useState("");
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [sales, setSales] = useState<Sale[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
@@ -46,7 +54,28 @@ export default function CustomerDetailPage({ params }: { params: { id: string } 
     setCustomer((c as Customer) ?? null);
     setSales((s ?? []) as unknown as Sale[]);
     setPayments((p ?? []) as Payment[]);
+    if (brand.mode === "v2") {
+      const { data: dd } = await supabase
+        .from("customer_debts")
+        .select("*")
+        .eq("customer_id", params.id)
+        .order("occurred_at", { ascending: false });
+      setDebts((dd ?? []) as unknown as CustomerDebt[]);
+    }
     setLoading(false);
+  }
+
+  async function cancelDebt(debt: CustomerDebt) {
+    if (!window.confirm(`إلغاء المديونية (${formatEGP(debt.amount)})؟ هتتشال من رصيد العميل.`)) return;
+    setError("");
+    try {
+      await ops.cancelCustomerDebt(debt.id);
+      setNotice("تم إلغاء المديونية");
+      setTimeout(() => setNotice(""), 4000);
+      await load();
+    } catch (e) {
+      setError(opError(e));
+    }
   }
 
   async function recordPayment(e: React.FormEvent) {
@@ -137,6 +166,35 @@ export default function CustomerDetailPage({ params }: { params: { id: string } 
             كشف حساب (طباعة / مشاركة)
           </Link>
 
+          {brand.mode === "v2" && isOwner && (
+            <button
+              onClick={() => setShowDebtForm((s) => !s)}
+              className="mt-3 w-full rounded-xl border border-dashed border-brand-600 py-3 text-sm font-bold text-brand-700 active:bg-brand-50 dark:text-brand-300"
+            >
+              {showDebtForm ? "إغلاق" : "+ إضافة مديونية (من غير بيع)"}
+            </button>
+          )}
+          {showDebtForm && (
+            <div className="mt-3">
+              <AddDebtForm
+                fixedCustomer={customer}
+                onCancel={() => setShowDebtForm(false)}
+                onDone={() => {
+                  setShowDebtForm(false);
+                  setNotice("تمت إضافة المديونية");
+                  setTimeout(() => setNotice(""), 4000);
+                  load();
+                }}
+              />
+            </div>
+          )}
+          {notice && (
+            <div className="mt-3 rounded-xl bg-emerald-50 p-3 text-center text-sm font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+              {notice}
+            </div>
+          )}
+          {error && !showPayment && <p className="mt-2 text-center text-xs text-red-600">{error}</p>}
+
           {customer.current_debt > 0 && (
             <button
               onClick={() => setShowPayment((s) => !s)}
@@ -170,6 +228,37 @@ export default function CustomerDetailPage({ params }: { params: { id: string } 
             </form>
           )}
         </div>
+
+        {debts.length > 0 && (
+          <section className="rounded-2xl bg-white dark:bg-gray-900 p-4 shadow-sm">
+            <h2 className="mb-2 text-sm font-bold text-gray-900 dark:text-gray-100">مديونيات مضافة يدويًا</h2>
+            <ul className="divide-y divide-gray-100 dark:divide-gray-800">
+              {debts.map((x) => (
+                <li key={x.id} className={`flex items-start justify-between gap-2 py-2 text-sm ${x.status === "cancelled" ? "opacity-50" : ""}`}>
+                  <div className="min-w-0">
+                    <p className={`font-bold text-red-600 dark:text-red-300 ${x.status === "cancelled" ? "line-through" : ""}`}>
+                      + {formatEGP(x.amount)}
+                      {x.status === "cancelled" && <span className="ms-2 text-[11px] font-bold no-underline">ملغاة</span>}
+                    </p>
+                    <p className="text-[11px] text-gray-400 dark:text-gray-500">
+                      {formatDate(x.occurred_at)}
+                      {x.note ? ` · ${x.note}` : ""}
+                      {x.created_by && names[x.created_by] ? ` · سجّلها ${names[x.created_by]}` : ""}
+                    </p>
+                  </div>
+                  {isOwner && x.status === "active" && (
+                    <button
+                      onClick={() => cancelDebt(x)}
+                      className="shrink-0 rounded-lg border border-red-200 px-2.5 py-1 text-[11px] font-bold text-red-600 dark:border-red-500/30 dark:text-red-300"
+                    >
+                      إلغاء
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <section className="rounded-2xl bg-white dark:bg-gray-900 p-4 shadow-sm">
           <h2 className="mb-2 text-sm font-bold text-gray-900 dark:text-gray-100">سجل المدفوعات</h2>

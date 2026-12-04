@@ -99,6 +99,20 @@ export interface Sale {
   customers?: { name: string } | null;
 }
 
+// مديونية اتضافت يدويًا على عميل من غير فاتورة بيع
+export interface CustomerDebt {
+  id: string;
+  customer_id: string;
+  amount: number;
+  note: string | null;
+  status: "active" | "cancelled";
+  occurred_at: string;
+  created_at: string;
+  created_by?: string | null;
+  cancelled_at?: string | null;
+  cancelled_by?: string | null;
+}
+
 export interface SaleItem {
   id: string;
   sale_id: string;

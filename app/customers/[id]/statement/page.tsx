@@ -52,7 +52,7 @@ export default function CustomerStatementPage({ params }: { params: { id: string
 
   async function load() {
     setLoading(true);
-    const [{ data: c }, { data: s }, { data: p }, { data: r }] = await Promise.all([
+    const [{ data: c }, { data: s }, { data: p }, { data: r }, { data: dbt }] = await Promise.all([
       supabase.from("customers").select("*").eq("id", params.id).single(),
       supabase
         .from("sales")
@@ -65,6 +65,10 @@ export default function CustomerStatementPage({ params }: { params: { id: string
             .from("sale_returns")
             .select("id, return_number, sale_id, debt_reduction, created_at, sales(invoice_number, status)")
             .eq("customer_id", params.id)
+        : Promise.resolve({ data: [] as unknown[] }),
+      // مديونيات اتضافت يدويًا (من غير فاتورة)
+      brand.mode === "v2"
+        ? supabase.from("customer_debts").select("id, amount, note, status, occurred_at").eq("customer_id", params.id)
         : Promise.resolve({ data: [] as unknown[] }),
     ]);
     setCustomer((c as Customer) ?? null);
@@ -105,6 +109,16 @@ export default function CustomerStatementPage({ params }: { params: { id: string
         debit: 0,
         credit: red,
         href: `/sales/${x.sale_id}`,
+      });
+    }
+    for (const x of (dbt ?? []) as any[]) {
+      if (x.status === "cancelled") continue; // المديونية الملغاة أثرها صفر
+      list.push({
+        id: `d-${x.id}`,
+        at: x.occurred_at,
+        desc: x.note ? `مديونية سابقة (${x.note})` : "مديونية سابقة",
+        debit: Number(x.amount) || 0,
+        credit: 0,
       });
     }
     list.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());

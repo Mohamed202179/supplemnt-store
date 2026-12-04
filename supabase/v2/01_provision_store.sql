@@ -409,6 +409,24 @@ begin
   alter table __S__.day_closings enable row level security;
   create policy owner_read on __S__.day_closings for select to authenticated using (platform.is_owner('__SLUG__'));
 
+  -- ================= مديونية يدوية على عميل (من غير فاتورة بيع) =================
+  -- بتتسجّل هنا (للكشف والتتبع) وبتزوّد customers.current_debt. القراءة لأعضاء المتجر، والكتابة عبر RPC للمالك فقط.
+  create table if not exists __S__.customer_debts (
+    id           uuid primary key default gen_random_uuid(),
+    customer_id  uuid not null references __S__.customers(id) on delete cascade,
+    amount       numeric(12,2) not null check (amount > 0),
+    note         text,
+    status       text not null default 'active' check (status in ('active', 'cancelled')),
+    occurred_at  timestamptz not null default now(),
+    created_by   uuid default auth.uid(),
+    created_at   timestamptz not null default now(),
+    cancelled_at timestamptz,
+    cancelled_by uuid
+  );
+  create index if not exists idx_customer_debts_customer on __S__.customer_debts(customer_id);
+  alter table __S__.customer_debts enable row level security;
+  create policy member_read on __S__.customer_debts for select to authenticated using (platform.is_member('__SLUG__'));
+
   -- ================= أعمدة التكلفة والربح (للمالك فقط) =================
   -- التكلفة والربح بيتقروا من الـ views دي بس. الـ view بتشتغل بصلاحية صاحبها (مش الكاشير)
   -- وبترجّع صفوف للمالك بس (platform.is_owner)، فالكاشير بيشوف صفر صفوف.
@@ -1050,6 +1068,90 @@ begin
       from platform.store_members m
       join auth.users u on u.id = m.user_id
      where m.store_slug = '__SLUG__' and platform.is_member('__SLUG__');
+  $$;
+
+  -- ================= إضافة مديونية على عميل من غير بيع (مالك فقط) =================
+  -- p_customer_id = عميل مسجّل. أو null + p_new_name (+ p_new_phone) لتسجيل عميل جديد في نفس الخطوة.
+  -- p_date اختياري (تاريخ المديونية لو قديمة). بترجّع { customer_id, debt_id, created_customer }.
+  create or replace function __S__.add_customer_debt(
+    p_customer_id uuid, p_amount numeric, p_note text default null,
+    p_new_name text default null, p_new_phone text default null, p_date date default null)
+  returns jsonb
+  language plpgsql security definer
+  set search_path = __S__, pg_temp
+  as $$
+  declare
+    v_cid     uuid;
+    v_phone   text;
+    v_dup     text;
+    v_new     boolean := false;
+    v_when    timestamptz := now();
+    v_debt_id uuid;
+  begin
+    if not platform.is_owner('__SLUG__') then raise exception 'غير مصرح'; end if;
+    if p_amount is null or p_amount <= 0 then raise exception 'أدخل مبلغًا صحيحًا'; end if;
+    if p_amount > 10000000 then raise exception 'المبلغ كبير جدًا'; end if;
+    if p_date is not null then
+      if p_date > current_date + 1 then raise exception 'التاريخ لا يمكن أن يكون في المستقبل'; end if;
+      v_when := (p_date::timestamp + interval '12 hours') at time zone 'Africa/Cairo';
+    end if;
+
+    if p_customer_id is null then
+      if p_new_name is null or trim(p_new_name) = '' then raise exception 'اكتب اسم العميل'; end if;
+      v_phone := nullif(trim(p_new_phone), '');
+      if v_phone is not null then
+        select name into v_dup from customers where phone = v_phone limit 1;
+        if found then raise exception 'فيه عميل مسجّل بنفس الرقم (%) — اختاره من القايمة', v_dup; end if;
+      end if;
+      insert into customers (name, phone, current_debt, total_purchases)
+      values (trim(p_new_name), v_phone, 0, 0)
+      returning id into v_cid;
+      v_new := true;
+    else
+      select id into v_cid from customers where id = p_customer_id for update;
+      if v_cid is null then raise exception 'العميل غير موجود'; end if;
+    end if;
+
+    insert into customer_debts (customer_id, amount, note, occurred_at)
+    values (v_cid, p_amount, nullif(trim(p_note), ''), v_when)
+    returning id into v_debt_id;
+
+    update customers
+       set current_debt = current_debt + p_amount, last_transaction_at = now()
+     where id = v_cid;
+
+    return jsonb_build_object('customer_id', v_cid, 'debt_id', v_debt_id, 'created_customer', v_new);
+  end;
+  $$;
+
+  -- إلغاء مديونية يدوية اتسجلت بالغلط (مالك فقط). بتتمنع لو العميل سدّد جزء منها.
+  create or replace function __S__.cancel_customer_debt(p_debt_id uuid)
+  returns void
+  language plpgsql security definer
+  set search_path = __S__, pg_temp
+  as $$
+  declare
+    v_d    record;
+    v_debt numeric;
+  begin
+    if not platform.is_owner('__SLUG__') then raise exception 'غير مصرح'; end if;
+
+    select * into v_d from customer_debts where id = p_debt_id for update;
+    if not found then raise exception 'المديونية غير موجودة'; end if;
+    if v_d.status = 'cancelled' then raise exception 'المديونية ملغاة بالفعل'; end if;
+
+    select current_debt into v_debt from customers where id = v_d.customer_id for update;
+    if v_debt < v_d.amount then
+      raise exception 'العميل سدّد جزء من الدين، مينفعش تلغي المديونية دي';
+    end if;
+
+    update customers
+       set current_debt = current_debt - v_d.amount, last_transaction_at = now()
+     where id = v_d.customer_id;
+
+    update customer_debts set status = 'cancelled', cancelled_at = now(), cancelled_by = auth.uid()
+     where id = p_debt_id;
+  end;
   $$;
 
   -- ================= حفظ إقفال اليوم (مالك فقط) =================

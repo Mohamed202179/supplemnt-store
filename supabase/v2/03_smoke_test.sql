@@ -13,7 +13,7 @@ set local role authenticated;
 do $$
 declare
   v_prod uuid; v_sup uuid; v_cust uuid; v_pur uuid; v_sale uuid; v_stock numeric; v_debt numeric;
-  v_pay uuid; v_sale2 uuid; v_pur2 uuid;
+  v_pay uuid; v_sale2 uuid; v_pur2 uuid; v_res jsonb; v_res2 jsonb;
 begin
   insert into bfit.products (name, selling_price, purchase_price, min_stock) values ('منتج اختبار', 200, 100, 2) returning id into v_prod;
   insert into bfit.suppliers (name) values ('مورد اختبار') returning id into v_sup;
@@ -108,6 +108,22 @@ begin
   exception when others then
     assert sqlerrm = 'مفيش حساب بالإيميل ده', 'unexpected error: ' || sqlerrm;
   end;
+
+  -- مديونية يدوية: على عميل موجود وعلى عميل جديد بيتسجل في نفس الخطوة، والإلغاء بيرجّع الدين
+  v_debt := (select current_debt from bfit.customers where id = v_cust);
+  v_res := bfit.add_customer_debt(v_cust, 75, 'test');
+  assert (select current_debt from bfit.customers where id = v_cust) = v_debt + 75, 'manual debt should add 75';
+  v_res2 := bfit.add_customer_debt(null, 40, null, 'عميل تجريبي جديد', '01099990000');
+  assert (v_res2 ->> 'created_customer')::boolean, 'new customer should be flagged as created';
+  assert (select current_debt from bfit.customers where id = (v_res2 ->> 'customer_id')::uuid) = 40, 'new customer debt should be 40';
+  begin
+    perform bfit.add_customer_debt(null, 10, null, 'تاني', '01099990000');
+    raise exception 'duplicate phone should have failed';
+  exception when others then
+    assert sqlerrm like 'فيه عميل مسجّل بنفس الرقم%', 'unexpected error: ' || sqlerrm;
+  end;
+  perform bfit.cancel_customer_debt((v_res ->> 'debt_id')::uuid);
+  assert (select current_debt from bfit.customers where id = v_cust) = v_debt, 'cancel_customer_debt must restore debt';
 
   -- إقفال اليوم: الفرق بيتحسب على السيرفر، وطريقة دفع غلط بتتمنع
   perform bfit.save_day_closing(current_date,

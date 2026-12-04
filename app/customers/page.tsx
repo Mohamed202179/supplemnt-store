@@ -9,6 +9,7 @@ import { ops, opError } from "@/lib/ops";
 import { formatEGP, Customer, PaymentMethod } from "@/lib/types";
 import PageHeader from "@/components/PageHeader";
 import PaymentMethodPicker from "@/components/PaymentMethodPicker";
+import AddDebtForm from "@/components/AddDebtForm";
 import { useRole } from "@/components/RoleProvider";
 
 export default function CustomersPage() {
@@ -18,6 +19,8 @@ export default function CustomersPage() {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [showDebtForm, setShowDebtForm] = useState(false); // إضافة مديونية من غير بيع (للمالك)
 
   // add form
   const [showForm, setShowForm] = useState(false);
@@ -198,6 +201,34 @@ export default function CustomersPage() {
 
       <div className="space-y-3 p-4">
         {error && <div className="rounded-xl bg-red-50 p-3 text-sm text-red-600">{error}</div>}
+        {notice && (
+          <div className="rounded-xl bg-emerald-50 p-3 text-center text-sm font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+            {notice}
+          </div>
+        )}
+
+        {brand.mode === "v2" && isOwner &&
+          (showDebtForm ? (
+            <AddDebtForm
+              customers={customers}
+              onCancel={() => setShowDebtForm(false)}
+              onDone={(r) => {
+                setShowDebtForm(false);
+                setNotice(
+                  `تمت إضافة مديونية ${formatEGP(r.amount)} على ${r.customerName}` + (r.createdCustomer ? " وتم تسجيله كعميل جديد" : "")
+                );
+                setTimeout(() => setNotice(""), 5000);
+                load();
+              }}
+            />
+          ) : (
+            <button
+              onClick={() => setShowDebtForm(true)}
+              className="w-full rounded-xl border border-dashed border-brand-600 py-3 text-sm font-bold text-brand-700 active:bg-brand-50 dark:text-brand-300"
+            >
+              + إضافة مديونية (من غير بيع)
+            </button>
+          ))}
 
         {showForm && (
           <form onSubmit={addCustomer} className="space-y-3 rounded-2xl bg-white dark:bg-gray-900 p-4 shadow-sm">

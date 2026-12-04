@@ -76,6 +76,23 @@ export const ops = {
     rpc("update_member", { p_user_id: userId, p_role: role, p_full_name: fullName, p_active: active }),
   saveDayClosing: (date: string, lines: unknown[], note: string | null) =>
     rpc<string>("save_day_closing", { p_date: date, p_lines: lines, p_note: note }),
+  addCustomerDebt: (a: {
+    customerId: string | null;
+    amount: number;
+    note?: string | null;
+    newName?: string | null;
+    newPhone?: string | null;
+    date?: string | null; // YYYY-MM-DD (اختياري)
+  }) =>
+    rpc<{ customer_id: string; debt_id: string; created_customer: boolean }>("add_customer_debt", {
+      p_customer_id: a.customerId,
+      p_amount: a.amount,
+      p_note: a.note ?? null,
+      p_new_name: a.newName ?? null,
+      p_new_phone: a.newPhone ?? null,
+      p_date: a.date || null,
+    }),
+  cancelCustomerDebt: (debtId: string) => rpc("cancel_customer_debt", { p_debt_id: debtId }),
   cancelPayment: (paymentId: string) => rpc("cancel_payment", { p_payment_id: paymentId }),
   supplierPayment: (supplierId: string, amount: number, note: string | null = null, method: string | null = null) =>
     rpc<string>("record_supplier_payment", { p_supplier_id: supplierId, p_amount: amount, p_note: note, p_method: method }),
