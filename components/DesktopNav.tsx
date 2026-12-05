@@ -14,6 +14,7 @@ import {
   BarChart3,
   Tag,
   Settings,
+  Globe,
   LogOut,
   LucideIcon,
 } from "lucide-react";
@@ -26,6 +27,7 @@ import { TranslationKey } from "@/lib/i18n";
 const items: { href: string; labelKey: TranslationKey; Icon: LucideIcon; ownerOnly?: boolean }[] = [
   { href: "/", labelKey: "nav_home", Icon: Home },
   { href: "/sales", labelKey: "nav_sales", Icon: ShoppingCart },
+  { href: "/orders", labelKey: "nav_orders", Icon: Globe, ownerOnly: true },
   { href: "/inventory", labelKey: "nav_inventory", Icon: Package },
   { href: "/products", labelKey: "nav_products", Icon: ShoppingBag, ownerOnly: true },
   { href: "/customers", labelKey: "nav_customers", Icon: Users },

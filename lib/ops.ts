@@ -96,4 +96,12 @@ export const ops = {
   cancelPayment: (paymentId: string) => rpc("cancel_payment", { p_payment_id: paymentId }),
   supplierPayment: (supplierId: string, amount: number, note: string | null = null, method: string | null = null) =>
     rpc<string>("record_supplier_payment", { p_supplier_id: supplierId, p_amount: amount, p_note: note, p_method: method }),
+  // طلبات الموقع (web orders): نفس دوال الموقع، بجلسة المالك جوه الـ POS.
+  webOrdersList: (state: string | null = null) => rpc<unknown[]>("web_orders_list", { p_limit: 200, p_state: state }),
+  webOrderSetState: (orderId: string, state: string, reference: string | null = null) =>
+    rpc<{ order_id: string; state: string }>("web_order_set_state", {
+      p_order_id: orderId,
+      p_state: state,
+      p_payment_reference: reference,
+    }),
 };

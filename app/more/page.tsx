@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ShoppingBag, Tag, ShoppingCart, Truck, CreditCard, BarChart3, Receipt, Settings, Users, ClipboardCheck, LogOut, LucideIcon } from "lucide-react";
+import { ChevronLeft, Globe, ShoppingBag, Tag, ShoppingCart, Truck, CreditCard, BarChart3, Receipt, Settings, Users, ClipboardCheck, LogOut, LucideIcon } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import PageHeader from "@/components/PageHeader";
 import { useLanguage } from "@/components/LanguageProvider";
@@ -42,6 +42,7 @@ const sections: MoreSection[] = [
   {
     titleKey: "more_section_finance",
     items: [
+      { href: "/orders", Icon: Globe, labelKey: "item_orders_label", descKey: "item_orders_desc", ownerOnly: true, v2Only: true },
       { href: "/debts", Icon: CreditCard, labelKey: "item_debts_label", descKey: "item_debts_desc" },
       { href: "/reports", Icon: BarChart3, labelKey: "item_reports_label", descKey: "item_reports_desc", ownerOnly: true },
       { href: "/expenses", Icon: Receipt, labelKey: "item_expenses_label", descKey: "item_expenses_desc", ownerOnly: true },
