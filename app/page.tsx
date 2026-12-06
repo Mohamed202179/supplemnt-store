@@ -24,6 +24,7 @@ import { supabase } from "@/lib/supabase/client";
 import { brand } from "@/lib/brand";
 import { PRODUCT_COLS, SALE_COLS } from "@/lib/cols";
 import { fetchProductCosts } from "@/lib/ownerCosts";
+import { fetchMonthProfit } from "@/lib/monthProfit";
 import { formatEGP, formatDate, Product, Sale } from "@/lib/types";
 import { useLanguage } from "@/components/LanguageProvider";
 import { useRole } from "@/components/RoleProvider";
@@ -84,8 +85,7 @@ export default function DashboardPage() {
       { data: products },
       { data: customers },
       { data: recentSales },
-      { data: monthSales },
-      { data: monthExpensesData },
+      monthData,
       { data: weekSales },
       { data: weekItems },
       { data: returnsData },
@@ -106,15 +106,11 @@ export default function DashboardPage() {
         .select(`${SALE_COLS}, customers(name)`)
         .order("created_at", { ascending: false })
         .limit(5),
-      supabase
-        .from(costSalesTable)
-        .select("profit")
-        .eq("status", "completed")
-        .gte("created_at", startOfMonth.toISOString()),
-      supabase
-        .from("expenses")
-        .select("amount")
-        .gte("expense_date", startOfMonth.toISOString().slice(0, 10)),
+      // ربح الشهر من نفس الدالة المشتركة مع شاشة /reports/profit — رقم واحد للاتنين
+      fetchMonthProfit(
+        startOfMonth,
+        new Date(startOfMonth.getFullYear(), startOfMonth.getMonth() + 1, 1)
+      ),
       supabase
         .from("sales")
         .select("total, created_at")
@@ -188,13 +184,9 @@ export default function DashboardPage() {
           new Date(b.expiry_date!).getTime()
       );
 
-    const monthGrossProfit =
-      (monthSales ?? []).reduce((sum, s: any) => sum + Number(s.profit), 0) -
-      sumRet(retProfitRows.filter((r) => new Date(r.created_at) >= startOfMonth), "profit_reversed");
-    const monthExpenses = (monthExpensesData ?? []).reduce(
-      (sum, e: any) => sum + Number(e.amount),
-      0
-    );
+    // صافي ربح الشهر ومصروفاته من الدالة المشتركة (نفس رقم شاشة التفصيل بالقرش)
+    const monthProfit = monthData.netProfit;
+    const monthExpenses = monthData.expensesTotal;
 
     const weekSeries: DayPoint[] = [];
     for (let i = 6; i >= 0; i--) {
@@ -245,7 +237,7 @@ export default function DashboardPage() {
       lowStockProducts,
       expiringProducts,
       recentSales: (recentSales ?? []) as Sale[],
-      monthProfit: monthGrossProfit - monthExpenses,
+      monthProfit,
       monthExpenses,
       weekSeries,
       yesterdaySales,

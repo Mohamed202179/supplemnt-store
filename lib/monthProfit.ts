@@ -47,11 +47,6 @@ export function monthStart(offset = 0): Date {
   return new Date(now.getFullYear(), now.getMonth() + offset, 1);
 }
 
-function dateKey(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
 const PAGE = 1000;
 
 // Supabase بيرجّع 1000 صف كحد أقصى للطلب الواحد، فبنلف على الصفحات.
@@ -76,8 +71,11 @@ export async function fetchMonthProfit(start: Date, end: Date): Promise<MonthPro
   const startISO = start.toISOString();
   const endISO = end.toISOString();
   const isCurrentMonth = end.getTime() > Date.now();
-  const startDate = dateKey(start);
-  const endDate = dateKey(end);
+  // المصروفات بتتقري بـ slice(0,10) من الـ ISO — نفس اللي كارت الداشبورد بيعمله
+  // بالحرف (ده بيقدّم يوم في التوقيت بتاعنا، ولازم يتصلّح في الاتنين مع بعض لو
+  // اتصلّح).
+  const startDate = startISO.slice(0, 10);
+  const endDate = endISO.slice(0, 10);
 
   const costSalesTable = brand.mode === "v2" ? "owner_sale_costs" : "sales";
   const profitIdCol = brand.mode === "v2" ? "sale_id" : "id";
