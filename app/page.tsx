@@ -436,7 +436,7 @@ export default function DashboardPage() {
             {isOwner && (
               <div className="grid min-w-0 grid-cols-2 gap-2 sm:gap-3 md:grid-cols-4">
                 <IconStatCard
-                  href="/reports"
+                  href="/reports/profit"
                   icon={<Wallet className="h-5 w-5" />}
                   iconClass="bg-green-50 text-green-700 dark:bg-green-500/20 dark:text-green-300"
                   label={t("stat_month_profit")}
