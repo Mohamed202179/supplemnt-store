@@ -52,6 +52,8 @@ type WebOrder = {
   payment_method: PaymentMethod;
   payment_reference: string | null;
   subtotal: number;
+  discount: number | null;
+  coupon_code: string | null;
   shipping: number;
   total: number;
   state: OrderState;
@@ -239,6 +241,21 @@ function OrdersPageContent() {
                   </span>
                 </div>
               ))}
+              {(o.discount ?? 0) > 0 && (
+                <>
+                  <div className="mt-1 flex items-center justify-between border-t border-gray-200 pt-1.5 text-xs dark:border-gray-700">
+                    <span className="text-gray-500 dark:text-gray-400">{lang === "ar" ? "المجموع قبل الخصم" : "Subtotal"}</span>
+                    <span className="font-bold text-gray-700 dark:text-gray-200">{formatEGP(o.subtotal, lang)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-green-700 dark:text-green-400">
+                      {lang === "ar" ? "الخصم" : "Discount"}
+                      {o.coupon_code ? ` (${o.coupon_code})` : ""}
+                    </span>
+                    <span className="font-bold text-green-700 dark:text-green-400">- {formatEGP(o.discount ?? 0, lang)}</span>
+                  </div>
+                </>
+              )}
               <div className="mt-1 flex items-center justify-between border-t border-gray-200 pt-1.5 text-xs dark:border-gray-700">
                 <span className="text-gray-500 dark:text-gray-400">{t("order_shipping")}</span>
                 <span className="font-bold text-gray-700 dark:text-gray-200">
