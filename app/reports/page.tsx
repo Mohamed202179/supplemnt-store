@@ -10,6 +10,7 @@ import { localDateKey } from "@/lib/monthProfitMath";
 import PaymentMethodIcon from "@/components/PaymentMethodIcon";
 import PageHeader from "@/components/PageHeader";
 import OwnerGate from "@/components/OwnerGate";
+import { useLanguage } from "@/components/LanguageProvider";
 
 type RangeKey = "today" | "week" | "month" | "custom";
 
@@ -29,6 +30,7 @@ interface TopProduct {
 }
 
 function ReportsPageContent() {
+  const { t } = useLanguage();
   const [range, setRange] = useState<RangeKey>("today");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
@@ -36,6 +38,7 @@ function ReportsPageContent() {
 
   const [salesTotal, setSalesTotal] = useState(0);
   const [invoiceCount, setInvoiceCount] = useState(0);
+  const [piecesSold, setPiecesSold] = useState(0);
   const [grossProfit, setGrossProfit] = useState(0);
   const [expensesTotal, setExpensesTotal] = useState(0);
   const [topProducts, setTopProducts] = useState<TopProduct[]>([]);
@@ -150,6 +153,15 @@ function ReportsPageContent() {
     const salesRows = sales ?? [];
     setSalesTotal(salesRows.reduce((sum: number, s: any) => sum + Number(s.total), 0) - returnsNet);
     setInvoiceCount(salesRows.length);
+
+    // عدد القطع: مجموع كميات بنود الفواتير المكتملة في الفترة، ناقص كميات
+    // المرتجعات اللي اتعملت في نفس الفترة — نفس منطق خصم المرتجعات من
+    // إجمالي المبيعات ومن «الأكثر مبيعًا»، عشان الأرقام تتفق مع بعضها.
+    // كمية بند الفاتورة وكمية المرتجع في الداتابيز موجبة دايمًا (check > 0)،
+    // فالناتج ممكن يبقى سالب لو الفترة فيها مرتجعات أكتر من المبيعات.
+    const soldPieces = ((saleItems ?? []) as any[]).reduce((sum, r) => sum + Number(r.quantity), 0);
+    const returnedPieces = ((returnItemsData ?? []) as any[]).reduce((sum, r) => sum + Number(r.quantity), 0);
+    setPiecesSold(soldPieces - returnedPieces);
     setGrossProfit(((profitRows ?? []) as any[]).reduce((sum: number, s: any) => sum + Number(s.profit), 0) - returnsProfit);
     setExpensesTotal((expenses ?? []).reduce((sum: number, e: any) => sum + Number(e.amount), 0));
 
@@ -268,11 +280,12 @@ function ReportsPageContent() {
         ) : (
           <>
             <section className="rounded-2xl bg-white dark:bg-gray-900 p-4 shadow-sm">
-              <h2 className="mb-3 text-sm font-bold text-gray-900 dark:text-gray-100">ملخص المبيعات</h2>
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <MiniStat label="إجمالي المبيعات" value={formatEGP(salesTotal)} />
-                <MiniStat label="عدد الفواتير" value={String(invoiceCount)} />
-                <MiniStat label="متوسط الفاتورة" value={formatEGP(avgInvoice)} />
+              <h2 className="mb-3 text-sm font-bold text-gray-900 dark:text-gray-100">{t("reports_sales_summary")}</h2>
+              <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
+                <MiniStat label={t("reports_total_sales")} value={formatEGP(salesTotal)} />
+                <MiniStat label={t("reports_invoice_count")} value={String(invoiceCount)} />
+                <MiniStat label={t("reports_pieces_sold")} value={formatPieces(piecesSold)} />
+                <MiniStat label={t("reports_avg_invoice")} value={formatEGP(avgInvoice)} />
               </div>
             </section>
 
@@ -375,6 +388,11 @@ function PaymentMethodsSection({ rows }: { rows: Record<string, MethodRow> }) {
       )}
     </section>
   );
+}
+
+// عدد القطع بيتعرض بأرقام لاتينية زي «عدد الفواتير» اللي جنبه في نفس الكارت
+function formatPieces(q: number): string {
+  return Number(q).toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
 
 function MiniStat({

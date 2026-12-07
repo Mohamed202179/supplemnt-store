@@ -159,6 +159,13 @@ const ar = {
   item_orders_label: "طلبات الموقع",
   item_orders_desc: "طلبات العملاء الجاية من الموقع",
 
+  // Reports — sales summary card
+  reports_sales_summary: "ملخص المبيعات",
+  reports_total_sales: "إجمالي المبيعات",
+  reports_invoice_count: "عدد الفواتير",
+  reports_pieces_sold: "عدد القطع",
+  reports_avg_invoice: "متوسط الفاتورة",
+
 } as const;
 
 const en: Record<keyof typeof ar, string> = {
@@ -311,6 +318,12 @@ const en: Record<keyof typeof ar, string> = {
   order_cancel_no: "Back",
   item_orders_label: "Web Orders",
   item_orders_desc: "Customer orders placed on the website",
+
+  reports_sales_summary: "Sales summary",
+  reports_total_sales: "Total sales",
+  reports_invoice_count: "Invoices",
+  reports_pieces_sold: "Pieces sold",
+  reports_avg_invoice: "Average invoice",
 
 };
 
