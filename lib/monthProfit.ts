@@ -14,6 +14,7 @@ import { brand } from "@/lib/brand";
 import { SALE_COLS } from "@/lib/cols";
 import {
   computeMonthProfit,
+  localDateKey,
   MonthProfitData,
   round2,
 } from "@/lib/monthProfitMath";
@@ -51,11 +52,12 @@ export async function fetchMonthProfit(start: Date, end: Date): Promise<MonthPro
   const startISO = start.toISOString();
   const endISO = end.toISOString();
   const isCurrentMonth = end.getTime() > Date.now();
-  // المصروفات بتتقري بـ slice(0,10) من الـ ISO — نفس اللي كارت الداشبورد كان
-  // بيعمله بالحرف (ده بيقدّم يوم في التوقيت بتاعنا، ولازم يتصلّح في الاتنين مع
-  // بعض لو اتصلّح).
-  const startDate = startISO.slice(0, 10);
-  const endDate = endISO.slice(0, 10);
+  // المصروفات عمودها `date` نصي (YYYY-MM-DD)، فبنقارن بمفاتيح تاريخ محلية:
+  // startDate = أول يوم في الشهر، و endDate = أول يوم الشهر اللي بعده (غير
+  // شامل، يعني لحد آخر يوم في الشهر نفسه). المقارنة نصية على عمود date
+  // فمفيش أي انزياح من التوقيت الصيفي (مصر UTC+2 شتا وUTC+3 صيف).
+  const startDate = localDateKey(start);
+  const endDate = localDateKey(end);
 
   const costSalesTable = brand.mode === "v2" ? "owner_sale_costs" : "sales";
   const profitIdCol = brand.mode === "v2" ? "sale_id" : "id";

@@ -4,6 +4,17 @@
 // يفضلوا على نفس التعريف.
 // ============================================================
 
+/**
+ * مفتاح تاريخ محلي YYYY-MM-DD من مكوّنات التاريخ المحلي (مش من الـ ISO/UTC).
+ * أعمدة `date` في الداتابيز نص يومي، فالمقارنة بيها نصية ومابتتأثرش بالتوقيت
+ * الصيفي. `toISOString().slice(0, 10)` بتاخد تاريخ UTC، وفي القاهرة (UTC+2
+ * وUTC+3 في الصيف) ده بيقدّم يوم، فمصروف آخر يوم في الشهر كان بيدخل الشهر اللي بعده.
+ */
+export function localDateKey(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 /** تقريب للقرش (٢ خانة). كل قيم الداتابيز numeric(12,2) فأي جمع ليها بيفضل بالقروش. */
 export function round2(n: number): number {
   return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
