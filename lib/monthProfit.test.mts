@@ -171,3 +171,127 @@ test("الكارت = صفحة التفصيل كمان لما ديسمبر يبق
   assert.equal(past.expensesTotal, 60);
   assert.equal(past.netProfit, card.netProfit);
 });
+
+// ============================================================
+// نافذة صفحة التقارير (/reports) — نفس الباج في مكان تاني
+//
+// app/reports/page.tsx بيبني النافذة محليًا (بداية اليوم/الأسبوع/الشهر
+// الساعة 00:00 محلي، والنهاية 23:59:59.999 محلي)، وكانت حدود المصروفات
+// بتتاخد بـ startISO.slice(0, 10) / endISO.slice(0, 10) — تاريخ UTC.
+// دلوقتي بتتاخد بـ localDateKey(start) / localDateKey(end) زي
+// lib/monthProfit.ts.
+// ============================================================
+
+/** نفس بناء النافذة في app/reports/page.tsx. */
+function reportsWindow(opts: {
+  range: "today" | "week" | "month" | "custom";
+  now: Date;
+  customStart?: string;
+  customEnd?: string;
+}) {
+  const now = opts.now;
+  let start: Date;
+  let end = new Date(now);
+  end.setHours(23, 59, 59, 999);
+
+  if (opts.range === "today") {
+    start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+  } else if (opts.range === "week") {
+    start = new Date(now);
+    start.setDate(start.getDate() - 6);
+    start.setHours(0, 0, 0, 0);
+  } else if (opts.range === "month") {
+    start = new Date(now.getFullYear(), now.getMonth(), 1);
+  } else {
+    start = opts.customStart ? new Date(opts.customStart) : new Date(now.getFullYear(), now.getMonth(), 1);
+    start.setHours(0, 0, 0, 0);
+    if (opts.customEnd) {
+      end = new Date(opts.customEnd);
+      end.setHours(23, 59, 59, 999);
+    }
+  }
+  return { start, end };
+}
+
+/** نفس فلتر المصروفات في app/reports/page.tsx بعد الإصلاح: >= startDateKey و <= endDateKey. */
+function expensesInReport(dates: string[], start: Date, end: Date): string[] {
+  const fromKey = localDateKey(start);
+  const toKey = localDateKey(end);
+  return dates.filter((d) => d >= fromKey && d <= toKey);
+}
+
+/** حدود المصروفات القديمة في نفس الصفحة (slice من الـ ISO) — للتوضيح بس. */
+function oldReportKeys(start: Date, end: Date) {
+  return { fromKey: start.toISOString().slice(0, 10), toKey: end.toISOString().slice(0, 10) };
+}
+
+test("تقارير — شهر ديسمبر: 30 نوفمبر مستبعد", () => {
+  const { start, end } = reportsWindow({ range: "month", now: NOW });
+  assert.equal(localDateKey(start), "2026-12-01");
+  assert.deepEqual(expensesInReport(["2026-11-30", "2026-12-01", "2026-12-06"], start, end), [
+    "2026-12-01",
+    "2026-12-06",
+  ]);
+  // القديم كان بيبدأ من 2026-11-30 فيدخّل مصروف آخر يوم في نوفمبر
+  assert.equal(oldReportKeys(start, end).fromKey, "2026-11-30");
+});
+
+test("تقارير — آخر يوم في الشهر نفسه داخل (31 ديسمبر)", () => {
+  const lastDay = new Date(2026, 11, 31, 13, 0, 0);
+  const { start, end } = reportsWindow({ range: "month", now: lastDay });
+  assert.equal(localDateKey(start), "2026-12-01");
+  assert.equal(localDateKey(end), "2026-12-31");
+  assert.deepEqual(
+    expensesInReport(["2026-11-30", "2026-12-30", "2026-12-31", "2027-01-01"], start, end),
+    ["2026-12-30", "2026-12-31"]
+  );
+});
+
+test("تقارير — شهر فات (نوفمبر 2026) صح من الطرفين", () => {
+  const { start, end } = reportsWindow({
+    range: "custom",
+    now: NOW,
+    customStart: "2026-11-01",
+    customEnd: "2026-11-30",
+  });
+  assert.equal(localDateKey(start), "2026-11-01");
+  assert.equal(localDateKey(end), "2026-11-30");
+  assert.deepEqual(
+    expensesInReport(["2026-10-31", "2026-11-01", "2026-11-15", "2026-11-30", "2026-12-01"], start, end),
+    ["2026-11-01", "2026-11-15", "2026-11-30"]
+  );
+  // القديم كان بيبدأ من 2026-10-31 (آخر يوم في أكتوبر كان بيدخل نوفمبر)
+  assert.equal(oldReportKeys(start, end).fromKey, "2026-10-31");
+});
+
+test("تقارير — أبريل 2026 (توقيت صيفي) صح من الطرفين", () => {
+  const { start, end } = reportsWindow({
+    range: "custom",
+    now: NOW,
+    customStart: "2026-04-01",
+    customEnd: "2026-04-30",
+  });
+  // النافذة بتعدّي على تغيير التوقيت الصيفي (آخر جمعة في أبريل): البداية UTC+2 والنهاية UTC+3
+  assert.equal(start.getTimezoneOffset(), -120);
+  assert.equal(end.getTimezoneOffset(), -180);
+  assert.equal(localDateKey(start), "2026-04-01");
+  assert.equal(localDateKey(end), "2026-04-30");
+  assert.deepEqual(expensesInReport(["2026-03-31", "2026-04-01", "2026-04-30", "2026-05-01"], start, end), [
+    "2026-04-01",
+    "2026-04-30",
+  ]);
+  assert.equal(oldReportKeys(start, end).fromKey, "2026-03-31");
+});
+
+test("تقارير — الحد الأعلى القديم كان بيطلع صح في القاهرة بالصدفة", () => {
+  // النهاية 23:59:59.999 محليًا، ففي UTC+2/+3 لسه نفس اليوم في UTC. المفاتيح
+  // المحلية بتشيل الاعتماد على إشارة فرق التوقيت خالص.
+  const windows = [
+    reportsWindow({ range: "month", now: NOW }),
+    reportsWindow({ range: "custom", now: NOW, customStart: "2026-04-01", customEnd: "2026-04-30" }),
+  ];
+  for (const w of windows) {
+    assert.equal(w.end.toISOString().slice(0, 10), localDateKey(w.end));
+  }
+});

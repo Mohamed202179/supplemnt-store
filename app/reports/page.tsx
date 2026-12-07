@@ -6,6 +6,7 @@ import { formatEGP, getStockStatus, Product, Customer, PAYMENT_METHODS } from "@
 import { brand } from "@/lib/brand";
 import { PRODUCT_COLS } from "@/lib/cols";
 import { withProductCosts } from "@/lib/ownerCosts";
+import { localDateKey } from "@/lib/monthProfitMath";
 import PaymentMethodIcon from "@/components/PaymentMethodIcon";
 import PageHeader from "@/components/PageHeader";
 import OwnerGate from "@/components/OwnerGate";
@@ -42,7 +43,7 @@ function ReportsPageContent() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [methodRows, setMethodRows] = useState<Record<string, MethodRow> | null>(null);
 
-  const { startISO, endISO } = useMemo(() => {
+  const { startISO, endISO, startDateKey, endDateKey } = useMemo(() => {
     const now = new Date();
     let start: Date;
     let end = new Date(now);
@@ -66,7 +67,15 @@ function ReportsPageContent() {
       }
     }
 
-    return { startISO: start.toISOString(), endISO: end.toISOString() };
+    // المصروفات عمودها `date` نصي (YYYY-MM-DD)، فحدودها مفاتيح تاريخ محلية من
+    // مكوّنات التاريخ المحلي (localDateKey) مش slice من الـ ISO: الـ ISO تاريخ
+    // UTC، وفي القاهرة (UTC+2 شتا / UTC+3 صيف) بيقدّم أول اليوم ليوم قبله.
+    return {
+      startISO: start.toISOString(),
+      endISO: end.toISOString(),
+      startDateKey: localDateKey(start),
+      endDateKey: localDateKey(end),
+    };
   }, [range, customStart, customEnd]);
 
   useEffect(() => {
@@ -98,8 +107,8 @@ function ReportsPageContent() {
       supabase
         .from("expenses")
         .select("amount")
-        .gte("expense_date", startISO.slice(0, 10))
-        .lte("expense_date", endISO.slice(0, 10)),
+        .gte("expense_date", startDateKey)
+        .lte("expense_date", endDateKey),
       supabase
         .from("sale_items")
         .select("product_name_snapshot, quantity, line_total, sales!inner(status, created_at)")
