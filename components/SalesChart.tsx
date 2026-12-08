@@ -37,7 +37,7 @@ export default function SalesChart({ data }: { data: DayPoint[] }) {
               boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
             }}
           />
-          <Bar dataKey="sales" fill={brand.palette[600]} radius={[6, 6, 0, 0]} maxBarSize={18} name="المبيعات" />
+          <Bar dataKey="sales" fill={brand.palette[400]} radius={[6, 6, 0, 0]} maxBarSize={18} name="المبيعات" />
           <Bar dataKey="profit" fill="#f59e0b" radius={[6, 6, 0, 0]} maxBarSize={18} name="الأرباح" />
         </BarChart>
       </ResponsiveContainer>

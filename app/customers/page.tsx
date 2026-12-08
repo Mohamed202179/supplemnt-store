@@ -224,7 +224,7 @@ export default function CustomersPage() {
           ) : (
             <button
               onClick={() => setShowDebtForm(true)}
-              className="w-full rounded-xl border border-dashed border-brand-600 py-3 text-sm font-bold text-brand-700 active:bg-brand-50 dark:text-brand-300"
+              className="w-full rounded-xl border border-dashed border-brand-600 py-3 text-sm font-bold text-brand-700 active:bg-brand-50 dark:border-brand-400 dark:text-brand-300"
             >
               + إضافة مديونية (من غير بيع)
             </button>
@@ -356,7 +356,7 @@ export default function CustomersPage() {
                         </div>
                         <div className="text-left">
                           <p className="text-xs text-gray-400 dark:text-gray-500">الرصيد المستحق</p>
-                          <p className={`font-bold ${c.current_debt > 0 ? "text-red-600" : "text-brand-700"}`}>
+                          <p className={`font-bold ${c.current_debt > 0 ? "text-red-600" : "text-brand-700 dark:text-brand-300"}`}>
                             {formatEGP(c.current_debt)}
                           </p>
                         </div>

@@ -110,7 +110,7 @@ export default function ResetPasswordPage() {
         ) : !valid ? (
           <div className="space-y-4 text-center">
             <p role="alert" className="text-sm text-red-600">{message || (ar ? "رابط الاستعادة غير صالح أو انتهت صلاحيته. اطلب رابط جديد." : "Invalid or expired recovery link. Request a new one.")}</p>
-            <Link href="/login" className="block text-sm font-semibold text-brand-600">{ar ? "العودة لتسجيل الدخول" : "Back to login"}</Link>
+            <Link href="/login" className="block text-sm font-semibold text-brand-600 dark:text-brand-300">{ar ? "العودة لتسجيل الدخول" : "Back to login"}</Link>
           </div>
         ) : (
           <form onSubmit={handleReset} className="space-y-4">

@@ -161,7 +161,7 @@ export default function CustomerDetailPage({ params }: { params: { id: string } 
 
           <Link
             href={`/customers/${customer.id}/statement`}
-            className="mt-3 flex w-full items-center justify-center rounded-xl border border-brand-600 py-3 text-sm font-bold text-brand-700 active:bg-brand-50 dark:text-brand-300"
+            className="mt-3 flex w-full items-center justify-center rounded-xl border border-brand-600 py-3 text-sm font-bold text-brand-700 active:bg-brand-50 dark:border-brand-400 dark:text-brand-300"
           >
             كشف حساب (طباعة / مشاركة)
           </Link>
@@ -169,7 +169,7 @@ export default function CustomerDetailPage({ params }: { params: { id: string } 
           {brand.mode === "v2" && isOwner && (
             <button
               onClick={() => setShowDebtForm((s) => !s)}
-              className="mt-3 w-full rounded-xl border border-dashed border-brand-600 py-3 text-sm font-bold text-brand-700 active:bg-brand-50 dark:text-brand-300"
+              className="mt-3 w-full rounded-xl border border-dashed border-brand-600 py-3 text-sm font-bold text-brand-700 active:bg-brand-50 dark:border-brand-400 dark:text-brand-300"
             >
               {showDebtForm ? "إغلاق" : "+ إضافة مديونية (من غير بيع)"}
             </button>
@@ -284,7 +284,7 @@ export default function CustomerDetailPage({ params }: { params: { id: string } 
                         </span>
                       )}
                       <span className="text-start">
-                        <span className="block font-bold text-brand-700">{formatEGP(p.amount)}</span>
+                        <span className="block font-bold text-brand-700 dark:text-brand-300">{formatEGP(p.amount)}</span>
                         {p.balance_after != null && (
                           <span className="block text-[11px] text-gray-400 dark:text-gray-500">
                             المتبقي {formatEGP(Number(p.balance_after))}

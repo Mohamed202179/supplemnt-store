@@ -383,7 +383,7 @@ export default function DashboardPage() {
                 {isOwner && (
                   <Link
                     href="/purchases/new"
-                    className="flex min-w-0 items-center justify-center gap-2 rounded-2xl border-2 border-brand-600 bg-white px-3 py-3 text-center text-sm font-bold text-brand-700 active:bg-brand-50 dark:bg-gray-900 dark:text-brand-300 dark:active:bg-gray-800"
+                    className="flex min-w-0 items-center justify-center gap-2 rounded-2xl border-2 border-brand-600 bg-white px-3 py-3 text-center text-sm font-bold text-brand-700 active:bg-brand-50 dark:border-brand-400 dark:bg-gray-800 dark:text-brand-300 dark:active:bg-gray-700"
                   >
                     <PackagePlus className="h-5 w-5 shrink-0" />
                     <span className="break-words">{t("btn_new_purchase")}</span>
@@ -391,7 +391,7 @@ export default function DashboardPage() {
                 )}
                 <Link
                   href="/customers?new=1"
-                  className="flex min-w-0 items-center justify-center gap-2 rounded-2xl border-2 border-brand-600 bg-white px-3 py-3 text-center text-sm font-bold text-brand-700 active:bg-brand-50 dark:bg-gray-900 dark:text-brand-300 dark:active:bg-gray-800"
+                  className="flex min-w-0 items-center justify-center gap-2 rounded-2xl border-2 border-brand-600 bg-white px-3 py-3 text-center text-sm font-bold text-brand-700 active:bg-brand-50 dark:border-brand-400 dark:bg-gray-800 dark:text-brand-300 dark:active:bg-gray-700"
                 >
                   <UserPlus className="h-5 w-5 shrink-0" />
                   <span className="break-words">{t("btn_new_customer")}</span>
@@ -467,7 +467,7 @@ export default function DashboardPage() {
                   </h2>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
                     <span className="flex items-center gap-1 text-gray-500 dark:text-gray-400">
-                      <span className="h-2 w-2 shrink-0 rounded-full bg-brand-600" />
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-brand-600 dark:bg-brand-400" />
                       المبيعات
                     </span>
                     <span className="flex items-center gap-1 text-gray-500 dark:text-gray-400">
@@ -515,7 +515,7 @@ export default function DashboardPage() {
               </h2>
 
               {data.recentSales.length === 0 ? (
-                <p className="py-4 text-center text-sm text-gray-400 dark:text-gray-500">
+                <p className="py-4 text-center text-sm text-gray-400 dark:text-gray-400">
                   {t("no_sales_yet")}
                 </p>
               ) : (
@@ -557,7 +557,7 @@ export default function DashboardPage() {
 
               <Link
                 href="/sales/history"
-                className="mt-2 block py-2 text-center text-xs font-semibold text-brand-600"
+                className="mt-2 block py-2 text-center text-xs font-semibold text-brand-600 dark:text-brand-300"
               >
                 {t("view_all_sales")}
               </Link>

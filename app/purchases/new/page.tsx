@@ -352,7 +352,7 @@ function NewPurchasePageContent() {
             </button>
           ) : (
             <form onSubmit={createNewProductAndAdd} className="space-y-2 rounded-xl border border-brand-200 bg-brand-50 p-3">
-              <p className="text-xs font-bold text-brand-700">إضافة منتج جديد لأول مرة</p>
+              <p className="text-xs font-bold text-brand-700 dark:text-brand-300">إضافة منتج جديد لأول مرة</p>
               {newProductError && <p className="text-xs text-red-600">{newProductError}</p>}
               <input
                 value={newProductName}
@@ -520,7 +520,7 @@ function NewPurchasePageContent() {
                       />
                     </label>
                   </div>
-                  <p className="mt-1 text-left text-sm font-bold text-brand-700">
+                  <p className="mt-1 text-left text-sm font-bold text-brand-700 dark:text-brand-300">
                     {formatEGP(line.unitCost * line.quantity)}
                   </p>
                 </li>

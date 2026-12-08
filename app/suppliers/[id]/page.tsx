@@ -184,7 +184,7 @@ function SupplierDetailPageContent({ params }: { params: { id: string } }) {
                           {paymentMethodLabel(p.payment_method)}
                         </span>
                       )}
-                      <span className="font-bold text-brand-700">{formatEGP(p.amount)}</span>
+                      <span className="font-bold text-brand-700 dark:text-brand-300">{formatEGP(p.amount)}</span>
                     </span>
                   </div>
                 );

@@ -337,7 +337,7 @@ export default function SalesPage() {
       <div className="sticky top-0 z-30 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-3">
         <div className="flex items-center justify-between">
           <h1 className="text-lg font-bold text-gray-900 dark:text-gray-100">بيع جديد</h1>
-          <Link href="/sales/history" className="flex items-center gap-0.5 text-xs font-semibold text-brand-600">
+          <Link href="/sales/history" className="flex items-center gap-0.5 text-xs font-semibold text-brand-600 dark:text-brand-300">
             سجل المبيعات
             <ChevronLeft className="h-3.5 w-3.5" />
           </Link>
@@ -618,7 +618,7 @@ export default function SalesPage() {
                         +
                       </button>
                     </div>
-                    <span className="font-bold text-brand-700">
+                    <span className="font-bold text-brand-700 dark:text-brand-300">
                       {formatEGP(line.product.selling_price * line.quantity)}
                     </span>
                   </div>

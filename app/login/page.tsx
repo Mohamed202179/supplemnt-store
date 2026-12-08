@@ -147,7 +147,7 @@ export default function LoginPage() {
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
                 aria-label={showPassword ? (lang === "ar" ? "إخفاء كلمة المرور" : "Hide password") : (lang === "ar" ? "إظهار كلمة المرور" : "Show password")}
-                className="absolute inset-y-0 end-0 px-3 text-xs font-semibold text-brand-600"
+                className="absolute inset-y-0 end-0 px-3 text-xs font-semibold text-brand-600 dark:text-brand-300"
               >
                 {showPassword ? (lang === "ar" ? "إخفاء" : "Hide") : (lang === "ar" ? "إظهار" : "Show")}
               </button>
@@ -157,7 +157,7 @@ export default function LoginPage() {
             type="button"
             onClick={handleForgotPassword}
             disabled={resetLoading || loading}
-            className="block w-full text-center text-sm font-semibold text-brand-600 disabled:opacity-60"
+            className="block w-full text-center text-sm font-semibold text-brand-600 dark:text-brand-300 disabled:opacity-60"
           >
             {resetLoading
               ? lang === "ar"

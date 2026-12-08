@@ -312,7 +312,7 @@ function ProductsPageContent() {
           <>
             <button
               onClick={backToCategories}
-              className="flex items-center gap-1 text-xs font-semibold text-brand-600"
+              className="flex items-center gap-1 text-xs font-semibold text-brand-600 dark:text-brand-300"
             >
               <ChevronLeft className="h-4 w-4 rotate-180" />
               كل التصنيفات
@@ -378,7 +378,7 @@ function ProductsPageContent() {
                             {group.categories?.name || "بدون تصنيف"}
                           </p>
 
-                          <p className="mt-1 text-xs font-semibold text-brand-600">
+                          <p className="mt-1 text-xs font-semibold text-brand-600 dark:text-brand-300">
                             {variants.length} طعم/حجم · إجمالي الكمية{" "}
                             {totalStock}
                           </p>
@@ -430,7 +430,7 @@ function ProductsPageContent() {
                                       </b>
                                     </span>
 
-                                    <span className="font-bold text-brand-700">
+                                    <span className="font-bold text-brand-700 dark:text-brand-300">
                                       {formatEGP(p.selling_price)}
                                     </span>
                                   </div>
@@ -507,7 +507,7 @@ function ProductsPageContent() {
                         </b>
                       </span>
 
-                      <span className="font-bold text-brand-700">
+                      <span className="font-bold text-brand-700 dark:text-brand-300">
                         {formatEGP(p.selling_price)}
                       </span>
                     </div>
