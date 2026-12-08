@@ -87,7 +87,32 @@ const BRANDS: Record<string, Brand> = {
       darker: "#12200a",
     },
   },
+  mr_supplement: {
+    slug: "mr_supplement",
+    mode: "v2",
+    schema: "mr_supplement",
+    name: "Mr Supplement",
+    shortName: "Mr Supplement",
+    tagline: "",
+    description: "نظام إدارة متجر Mr Supplement",
+    icon192: "/brands/mr-supplement/icon-192.png",
+    icon512: "/brands/mr-supplement/icon-512.png",
+    manifest: "/brands/mr-supplement/manifest.json",
+    themeColor: "#0a0a0a",
+    imageBucket: "assets-mr-supplement",
+    assetsBucket: "assets-mr-supplement",
+    palette: {
+      50: "#f5f5f5",
+      100: "#e5e5e5",
+      500: "#525252",
+      600: "#171717",
+      700: "#0a0a0a",
+      dark: "#0a0a0a",
+      darker: "#000000",
+    },
+  },
 };
+
 
 function resolveBaseBrand(): Brand {
   const key = process.env.NEXT_PUBLIC_BRAND;
