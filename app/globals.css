@@ -6,9 +6,13 @@
   /* Default brand = Daily Dose. Overridden per brand via <html style> (see lib/brand.ts). */
   --brand-50: 238 240 251;
   --brand-100: 219 223 247;
+  --brand-200: 195 199 242;
+  --brand-300: 163 167 234;
+  --brand-400: 122 124 223;
   --brand-500: 70 65 210;
   --brand-600: 48 44 183;
   --brand-700: 36 33 156;
+  --brand-800: 28 24 96;
   --brand-dark: 33 27 114;
   --brand-darker: 26 23 64;
 }

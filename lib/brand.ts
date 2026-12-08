@@ -14,9 +14,13 @@ export type BrandMode = "legacy" | "v2";
 export interface Palette {
   50: string;
   100: string;
+  200: string;
+  300: string;
+  400: string;
   500: string;
   600: string;
   700: string;
+  800: string;
   dark: string;
   darker: string;
 }
@@ -56,9 +60,13 @@ const BRANDS: Record<string, Brand> = {
     palette: {
       50: "#eef0fb",
       100: "#dbdff7",
+      200: "#c3c7f2",
+      300: "#a3a7ea",
+      400: "#7a7cdf",
       500: "#4641d2",
       600: "#302cb7",
       700: "#24219c",
+      800: "#1c1860",
       dark: "#211b72",
       darker: "#1a1740",
     },
@@ -80,9 +88,13 @@ const BRANDS: Record<string, Brand> = {
     palette: {
       50: "#f6fee8",
       100: "#e6fbc4",
+      200: "#d3f79a",
+      300: "#b6ea6d",
+      400: "#86c33a",
       500: "#5b9e12",
       600: "#437a0a",
       700: "#335f08",
+      800: "#26470a",
       dark: "#0b0f06",
       darker: "#12200a",
     },
@@ -104,9 +116,13 @@ const BRANDS: Record<string, Brand> = {
     palette: {
       50: "#f5f5f5",
       100: "#e5e5e5",
+      200: "#d4d4d4",
+      300: "#bdbdbd",
+      400: "#8a8a8a",
       500: "#525252",
       600: "#171717",
       700: "#0a0a0a",
+      800: "#262626",
       dark: "#0a0a0a",
       darker: "#000000",
     },
@@ -154,9 +170,13 @@ export function brandCssVars(): Record<string, string> {
   return {
     "--brand-50": toTriplet(p[50]),
     "--brand-100": toTriplet(p[100]),
+    "--brand-200": toTriplet(p[200]),
+    "--brand-300": toTriplet(p[300]),
+    "--brand-400": toTriplet(p[400]),
     "--brand-500": toTriplet(p[500]),
     "--brand-600": toTriplet(p[600]),
     "--brand-700": toTriplet(p[700]),
+    "--brand-800": toTriplet(p[800]),
     "--brand-dark": toTriplet(p.dark),
     "--brand-darker": toTriplet(p.darker),
   };
