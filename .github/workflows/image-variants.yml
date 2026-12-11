@@ -1,5 +1,6 @@
 # نسخ WebP لكل صور التخزين: نسخة 1200px لصفحة المنتج ونسخة 600px للكارت.
-# بيشتغل لوحده: على كل دفع للـmain، وكل يوم، وأي وقت من زرار Run workflow.
+# بيشتغل: كل يوم بميعاد، وأي وقت من زرار Run workflow. مش على الدفع،
+# لأن الصور بتيجي من التطبيق مش من git.
 # الأصول ما بتتلمسش، ولو اشتغل مرتين بيتخطى اللي خلص.
 #
 # للتراجع من غير أي تثبيت على جهازك: Actions → Image variants → Run workflow،
@@ -8,13 +9,11 @@
 # الإعداد مرة واحدة لكل مستودع: Settings → Secrets and variables → Actions →
 # New repository secret، الاسم SUPABASE_SERVICE_KEYS، والقيمة مفتاح service_role
 # من Supabase (Project Settings → API). أكتر من مشروع = مفتاح في كل سطر.
-# من غير السر ده الـworkflow بيعدّي بنجاح من غير ما يعمل حاجة.
+# من غير السر ده الـworkflow بيفشل (أحمر) ومش بيعمل حاجة.
 
 name: Image variants
 
 on:
-  push:
-    branches: [main]
   schedule:
     - cron: "23 2 * * *"
   workflow_dispatch:
