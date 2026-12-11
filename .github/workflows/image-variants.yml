@@ -1,0 +1,49 @@
+# نسخ WebP لكل صور التخزين: نسخة 1200px لصفحة المنتج ونسخة 600px للكارت.
+# بيشتغل لوحده: على كل دفع للـmain، وكل يوم، وأي وقت من زرار Run workflow.
+# الأصول ما بتتلمسش، ولو اشتغل مرتين بيتخطى اللي خلص.
+#
+# الإعداد مرة واحدة لكل مستودع: Settings → Secrets and variables → Actions →
+# New repository secret، الاسم SUPABASE_SERVICE_KEYS، والقيمة مفتاح service_role
+# من Supabase (Project Settings → API). أكتر من مشروع = مفتاح في كل سطر.
+# من غير السر ده الـworkflow بيعدّي بنجاح من غير ما يعمل حاجة.
+
+name: Image variants
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: image-variants
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  variants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install sharp
+        run: npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/img" sharp@0.33.5
+
+      - name: Write the WebP copies
+        env:
+          SUPABASE_SERVICE_KEYS: ${{ secrets.SUPABASE_SERVICE_KEYS }}
+          SHARP_PATH: ${{ runner.temp }}/img/node_modules/sharp
+        run: |
+          if [ -z "$SUPABASE_SERVICE_KEYS" ]; then
+            echo "::notice::SUPABASE_SERVICE_KEYS is not set in this repository, skipping."
+            exit 0
+          fi
+          node scripts/reencode-images.mjs
