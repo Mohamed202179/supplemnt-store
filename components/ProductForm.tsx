@@ -262,6 +262,7 @@ export default function ProductForm({ initial, presetGroupId }: Props) {
       const { error: uploadErr } = await bucket.upload(path, main, {
         upsert: false,
         contentType: mainType,
+        cacheControl: "2592000",
       });
 
       if (uploadErr) {
@@ -279,6 +280,7 @@ export default function ProductForm({ initial, presetGroupId }: Props) {
           await bucket.upload(variantName(base, width, copy.format), copy.blob, {
             upsert: true,
             contentType: `image/${copy.format}`,
+            cacheControl: "2592000",
           });
         } else {
           await bucket.remove([`${base}-w${width}.webp`, `${base}-w${width}.jpg`]);
