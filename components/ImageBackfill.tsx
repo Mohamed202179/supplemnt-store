@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 import { brand } from "@/lib/brand";
+import { isStaleCopy, variantName, type CopyInfo } from "@/lib/imageVariants";
 
 // ضغط الصور القديمة من المتصفح، تحت جلسة صاحب المتجر نفسه:
 // بيقرا لينكات صور المنتجات من القاعدة، وينزّل الأصل، ويعمل نسختين WebP
@@ -16,11 +17,12 @@ type Counts = {
   done: number;
   skipped: number;
   failed: number;
+  stale: number;
   before: number;
   after: number;
 };
 
-const empty: Counts = { total: 0, done: 0, skipped: 0, failed: 0, before: 0, after: 0 };
+const empty: Counts = { total: 0, done: 0, skipped: 0, failed: 0, stale: 0, before: 0, after: 0 };
 
 const kb = (n: number) => `${Math.round(n / 1024)} KB`;
 const mb = (n: number) => `${(n / 1048576).toFixed(2)} ميجا`;
@@ -33,11 +35,6 @@ function storagePath(url: string): string | null {
   if (/-w(600|1200)\.webp$/i.test(path)) return null;
   return path;
 }
-
-type VariantFormat = "webp" | "jpg";
-
-const variantName = (path: string, width: number, format: VariantFormat) =>
-  `${path.replace(/\.[^./]+$/, "")}-w${width}.${format}`;
 
 function drawToBlob(
   bitmap: ImageBitmap,
@@ -145,21 +142,30 @@ export default function ImageBackfill() {
     };
   }, []);
 
-  async function existingCopies(): Promise<Set<string>> {
-    const names = new Set<string>();
+  // قايمة اللي موجود في الـbucket بأحجامه وأنواعه. مش ضرورية للرفع،
+  // بس بها بنعرف النسخة القديمة من غير ما ننزّلها.
+  async function existingCopies(): Promise<Map<string, CopyInfo>> {
+    const known = new Map<string, CopyInfo>();
     try {
       for (let offset = 0; offset < 2000; offset += 100) {
         const { data, error: listError } = await supabase.storage
           .from(brand.imageBucket)
           .list("", { limit: 100, offset });
         if (listError) break;
-        (data ?? []).forEach((row) => names.add(row.name));
+        (data ?? []).forEach((row) => {
+          const meta = (row as { metadata?: { size?: number; mimetype?: string } | null }).metadata ?? null;
+          known.set(row.name, {
+            size: typeof meta?.size === "number" ? meta.size : null,
+            mime: meta?.mimetype ?? null,
+          });
+        });
         if (!data || data.length < 100) break;
       }
     } catch {
-      // القايمة مش ضرورية: من غيرها بنحاول رفع كل نسخة، والموجود بيرجع "موجود".
+      // القايمة مش ضرورية: من غيرها بنحاول رفع كل نسخة، والموجود بيرجع "موجود"،
+      // وبنقرا حجم أي نسخة قديمة بسؤال التخزين عنها وقت الحاجة.
     }
-    return names;
+    return known;
   }
 
   async function run() {
@@ -201,8 +207,43 @@ export default function ImageBackfill() {
         return;
       }
 
-      const have = overwrite ? new Set<string>() : await existingCopies();
+      const known = await existingCopies();
+      const have = new Set<string>(known.keys());
       const bucket = supabase.storage.from(brand.imageBucket);
+
+      // بتشيل أي نسخة قديمة عند مقاس معين: webp أو jpg. النسخة السليمة
+      // (أصغر من الأصل ومش PNG) بتفضل. اللي بتتشال بيرجع الموقع للأصل بدله.
+      const dropStale = async (path: string, width: number, sourceSize: number) => {
+        let removed = 0;
+        for (const format of ["webp", "jpg"] as const) {
+          const name = variantName(path, width, format);
+          let info = known.get(name) ?? null;
+          if (!info) {
+            try {
+              const res = await fetch(
+                supabase.storage.from(brand.imageBucket).getPublicUrl(name).data.publicUrl,
+                { method: "HEAD", cache: "no-store" }
+              );
+              if (!res.ok) continue;
+              const size = Number(res.headers.get("content-length") ?? "");
+              info = {
+                size: Number.isFinite(size) && size > 0 ? size : null,
+                mime: res.headers.get("content-type"),
+              };
+              known.set(name, info);
+            } catch {
+              continue;
+            }
+          }
+          if (!isStaleCopy(info, sourceSize)) continue;
+          const { error: removeError } = await bucket.remove([name]);
+          if (removeError) continue;
+          removed++;
+          known.delete(name);
+          have.delete(name);
+        }
+        return removed;
+      };
 
       for (const target of targets) {
         if (stopRef.current) {
@@ -238,7 +279,15 @@ export default function ImageBackfill() {
           let permissionStopped = false;
 
           for (const width of [1200, 600] as const) {
-            if (width === 1200 && heroFits) continue;
+            if (width === 1200 && heroFits) {
+              // الأصل webp وعرضه 1200 أو أقل: مفيش نسخة 1200 محتاجة، فأي نسخة
+              // قديمة عند المقاس ده (زي PNG اتسمّى webp) بتتشال.
+              if (overwrite) {
+                tally.stale += await dropStale(target.path, width, source.size);
+                setCounts({ ...tally });
+              }
+              continue;
+            }
 
             const encoded = await encodeCopy(bitmap, width);
 
@@ -255,8 +304,13 @@ export default function ImageBackfill() {
             const { blob, format } = encoded;
             const name = variantName(target.path, width, format);
 
-            // النسخة مش أصغر من الأصل؟ مش بنكتبها.
+            // النسخة مش أصغر من الأصل؟ مش بنكتبها، وبنسحب أي نسخة قديمة
+            // عند المقاس ده (webp أو jpg) بدل ما نسيبها هي كمان مش أصغر من الأصل.
             if (blob.size >= source.size) {
+              if (overwrite) {
+                tally.stale += await dropStale(target.path, width, source.size);
+                setCounts({ ...tally });
+              }
               continue;
             }
 
@@ -322,7 +376,7 @@ export default function ImageBackfill() {
       const saved = Math.max(0, tally.before - tally.after);
       const percent = tally.before ? Math.round((saved / tally.before) * 100) : 0;
       setResult(
-        `خلص: ${tally.done} صورة اتعملت، ${tally.skipped} متخطية، ${tally.failed} فشل. ` +
+        `خلص: ${tally.done} صورة اتعملت، ${tally.stale} نسخة قديمة اتشالت، ${tally.skipped} متخطية، ${tally.failed} فشل. ` +
           `الأصول ${mb(tally.before)} ← النسخ ${mb(tally.after)} (وفّرت ${mb(saved)}، ${percent}%). ` +
           `الصيغة: ${formatsUsed.size ? Array.from(formatsUsed).join(", ") : "مفيش"}. ` +
           "الأصول زي ما هي."
@@ -345,6 +399,7 @@ export default function ImageBackfill() {
       <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
         بيعمل نسختين WebP لكل صورة منتج قديمة: واحدة 1200px لصفحة المنتج وواحدة
         600px للكارت. الأصل ما بيتلمسش، ومفيش نسخة بتتكتب إلا لو طلعت أصغر من الأصل.
+        ولو لقى نسخة قديمة مش أصغر من الأصل، بيشيلها.
       </p>
 
       {webpOk === false && (
@@ -391,6 +446,7 @@ export default function ImageBackfill() {
           <span className="text-xs text-gray-600 dark:text-gray-400">
             {counts.done + counts.skipped + counts.failed} / {counts.total}
             {" · "}اتعمل {counts.done}
+            {counts.stale > 0 && ` · شال ${counts.stale} نسخة قديمة`}
             {" · "}متخطي {counts.skipped}
             {counts.failed > 0 && ` · فشل ${counts.failed}`}
             {counts.after > 0 && ` · ${mb(counts.after)}`}
