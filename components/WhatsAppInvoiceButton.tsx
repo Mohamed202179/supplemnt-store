@@ -1,14 +1,17 @@
 "use client";
 
-// زرار إرسال الفاتورة على واتساب.
-// على الموبايل: الفاتورة بتتبعت **كصورة** عن طريق قايمة المشاركة بتاعة الجهاز
-// (واتساب من ضمنها) — نفس صورة الفاتورة اللي بيجهّزها lib/invoiceImage.ts،
-// مفيش رندر تاني.
-// الأجهزة اللي مش بتدعم مشاركة ملفات (غالبًا الكمبيوتر): بيرجع للينك wa.me
-// برسالة مكتوبة، عشان الزرار مايبقاش بيعمل حاجة.
+// زرارين للفاتورة:
+//   ١) «إرسال الفاتورة صورة على واتساب» — بيشارك صورة الفاتورة نفسها اللي
+//      بيجهّزها lib/invoiceImage.ts عن طريق shareInvoice() بتاعة زرار «مشاركة».
+//      واتساب بيستقبلها كصورة، ومفيش طريقة من الصفحة نختار منها «مستند».
+//   ٢) «حفظ صورة الفاتورة كملف» — بتنزّل نفس الصورة على الجهاز، فيرفقها
+//      الكاشير في واتساب من «مستند» بنفسه.
+// لو الجهاز مش بيدعم مشاركة الملفات (غالبًا الكمبيوتر): الأول بيرجع للينك
+// wa.me برسالة مكتوبة عشان الزرار مايبقاش بيعمل حاجة.
 // مفيش API ولا مفاتيح ولا تكلفة.
 
 import { useEffect, useState } from "react";
+import { Download } from "lucide-react";
 import { waLink } from "@/lib/whatsapp";
 
 function WhatsAppGlyph({ className }: { className?: string }) {
@@ -21,17 +24,22 @@ function WhatsAppGlyph({ className }: { className?: string }) {
 
 const BTN =
   "flex w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] py-3.5 text-sm font-bold text-white shadow-sm transition active:scale-[0.99] active:bg-[#1da851]";
+const BTN_2 =
+  "flex w-full items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white py-3 text-sm font-bold text-gray-700 transition active:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200";
+const CAP = "mt-1 text-center text-[11px] text-gray-400 dark:text-gray-500";
 
 export default function WhatsAppInvoiceButton({
   phone,
   text,
   imageState,
   onShareImage,
+  onSaveImage,
 }: {
   phone: string | null | undefined;
   text: string;
   imageState: "preparing" | "ready" | "failed";
   onShareImage: () => void;
+  onSaveImage: () => void;
 }) {
   const href = waLink(phone, text);
   // هل الجهاز بيعرف يشارك ملفات؟ (الموبايل: أيوه، الكمبيوتر: غالبًا لأ)
@@ -46,48 +54,60 @@ export default function WhatsAppInvoiceButton({
     }
   }, []);
 
-  // الصورة أولًا: مش محتاجة رقم العميل أصلًا، الكاشير بيختار الشات من واتساب
-  if (fileShare && imageState !== "failed") {
-    return (
-      <div>
-        <button type="button" onClick={onShareImage} className={BTN}>
-          <WhatsAppGlyph className="h-5 w-5" />
-          إرسال الفاتورة صورة على واتساب
-        </button>
-        <p className="mt-1 text-center text-[11px] text-gray-400 dark:text-gray-500">
-          {imageState === "preparing"
-            ? "جارِ تجهيز صورة الفاتورة…"
-            : "هتفتح قايمة المشاركة — اختار واتساب وابعت"}
-        </p>
-      </div>
-    );
-  }
-
-  // مش بنقدر نبعت صورة هنا: نرجع للرسالة المكتوبة على رقم العميل
-  if (href) {
-    return (
-      <div>
-        <a href={href} target="_blank" rel="noopener noreferrer" className={BTN}>
-          <WhatsAppGlyph className="h-5 w-5" />
-          إرسال الفاتورة على واتساب
-        </a>
-        <p className="mt-1 text-center text-[11px] text-gray-400 dark:text-gray-500">
-          {imageState === "failed"
-            ? "تعذّر تجهيز صورة الفاتورة — هيفتح واتساب برسالة مكتوبة، اضغط إرسال"
-            : "مشاركة الصور مش متاحة على الجهاز ده — هيفتح واتساب برسالة مكتوبة، اضغط إرسال"}
-        </p>
-      </div>
-    );
-  }
+  const canImage = imageState !== "failed";
 
   return (
-    <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 px-3 py-2.5 text-center dark:border-gray-700 dark:bg-gray-900">
-      <p className="text-sm font-bold text-gray-700 dark:text-gray-200">مفيش رقم واتساب للعميل</p>
-      <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
-        {imageState === "failed"
-          ? "وتعذّر تجهيز صورة الفاتورة على الجهاز ده — جرّب من الموبايل"
-          : "الفاتورة دي لعميل نقدي من غير رقم، ومشاركة الصور مش متاحة على الجهاز ده"}
-      </p>
+    <div className="space-y-2">
+      {/* ١) مشاركة الصورة على واتساب (نفس مسار زرار «مشاركة») */}
+      {canImage && fileShare && (
+        <div>
+          <button type="button" onClick={onShareImage} className={BTN}>
+            <WhatsAppGlyph className="h-5 w-5" />
+            إرسال الفاتورة صورة على واتساب
+          </button>
+          <p className={CAP}>
+            {imageState === "preparing" ? "جارِ تجهيز صورة الفاتورة…" : "تفتح قايمة المشاركة — اختار واتساب"}
+          </p>
+        </div>
+      )}
+      {!canImage && href && (
+        <div>
+          <a href={href} target="_blank" rel="noopener noreferrer" className={BTN}>
+            <WhatsAppGlyph className="h-5 w-5" />
+            إرسال الفاتورة على واتساب
+          </a>
+          <p className={CAP}>تعذّر تجهيز صورة الفاتورة — هيفتح واتساب برسالة مكتوبة، اضغط إرسال</p>
+        </div>
+      )}
+      {!fileShare && canImage && href && (
+        <div>
+          <a href={href} target="_blank" rel="noopener noreferrer" className={BTN}>
+            <WhatsAppGlyph className="h-5 w-5" />
+            إرسال الفاتورة نص على واتساب
+          </a>
+          <p className={CAP}>الجهاز ده مش بيشارك صور — الرسالة بتتبعت مكتوبة على رقم العميل</p>
+        </div>
+      )}
+
+      {/* ٢) تنزيل الصورة، للعميل اللي عايز يبعتها «مستند» من جوه واتساب */}
+      {canImage && (
+        <div>
+          <button type="button" onClick={onSaveImage} className={BTN_2}>
+            <Download className="h-4 w-4" />
+            حفظ صورة الفاتورة كملف
+          </button>
+          <p className={CAP}>تنزل على الجهاز — ترفقها في واتساب من «مستند»</p>
+        </div>
+      )}
+
+      {!canImage && !href && (
+        <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 px-3 py-2.5 text-center dark:border-gray-700 dark:bg-gray-900">
+          <p className="text-sm font-bold text-gray-700 dark:text-gray-200">مفيش رقم واتساب للعميل</p>
+          <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+            وتعذّر تجهيز صورة الفاتورة على الجهاز ده — جرّب من الموبايل
+          </p>
+        </div>
+      )}
     </div>
   );
 }
