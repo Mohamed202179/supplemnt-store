@@ -23,6 +23,68 @@
 # ============================================================
 set -uo pipefail
 
+# ============================================================
+# السر مايوصلش للوج أبدًا:
+#   * أول حاجة بنعملها: ::add-mask:: على الرابط وعلى الباسورد لوحده، فأي سطر
+#     فيه أي جزء منهم بيتشال من اللوج حتى لو psql طبعه في رسالة خطأ.
+#   * الرابط نفسه مايتحطّش في أي أمر: بنفكّه لـPGHOST/PGPORT/PGUSER/PGDATABASE
+#     وملف pgpass مؤقت (600) بيتشال في الآخر، فمفيش URI في argv ولا في ps.
+# ============================================================
+mask_secret() {
+  local raw="$1"
+  [ -z "$raw" ] && return 0
+  # في الـrunner بس: ::add-mask:: أمر للـrunner، برّه هيتطبع كنص عادي
+  [ "${GITHUB_ACTIONS:-}" = "true" ] || return 0
+  printf '::add-mask::%s\n' "$raw"
+  printf '%s' "$raw" | python3 -c '
+import sys, urllib.parse
+pw = urllib.parse.urlsplit(sys.stdin.read()).password or ""
+if pw:
+    print("::add-mask::" + pw)
+' 2>/dev/null || true
+}
+
+PGPASS_FILE=""
+cleanup_pgpass() { [ -n "$PGPASS_FILE" ] && rm -f "$PGPASS_FILE"; }
+trap cleanup_pgpass EXIT INT TERM
+
+# بيفك الرابط لمتغيرات بيئة + ملف pgpass. بيرجّع غير صفر لو الرابط مش مفهوم،
+# ورسالة الخطأ بتقول الشكل الصح من غير ما تطبع الرابط.
+use_connection() {
+  local raw="$1" exports
+  PGPASS_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/pgpass.XXXXXX")"
+  chmod 600 "$PGPASS_FILE"
+  if ! exports=$(printf '%s' "$raw" | python3 -c '
+import sys, urllib.parse, shlex
+raw = sys.stdin.read().strip()
+u = urllib.parse.urlsplit(raw)
+if u.scheme not in ("postgres", "postgresql") or not u.hostname:
+    sys.exit(1)
+q = urllib.parse.parse_qs(u.query)
+host = u.hostname
+port = u.port or 5432
+user = urllib.parse.unquote(u.username or "postgres")
+pw = urllib.parse.unquote(u.password or "")
+db = (u.path or "/postgres").lstrip("/") or "postgres"
+sslmode = (q.get("sslmode") or ["require"])[0]
+def esc(v):
+    return v.replace("\\", "\\\\").replace(":", "\\:")
+with open(sys.argv[1], "w") as f:
+    f.write(":".join([esc(host), str(port), esc(db), esc(user), esc(pw)]) + "\n")
+for k, v in {
+    "PGHOST": host, "PGPORT": str(port), "PGUSER": user, "PGDATABASE": db,
+    "PGSSLMODE": sslmode, "PGCONNECT_TIMEOUT": "15",
+}.items():
+    print("export %s=%s" % (k, shlex.quote(v)))
+' "$PGPASS_FILE"); then
+    say "  ✗ الرابط اللي في السر مش connection string مفهوم. الشكل: postgresql://user:password@host:5432/postgres"
+    return 1
+  fi
+  eval "$exports"
+  export PGPASSFILE="$PGPASS_FILE"
+  return 0
+}
+
 BRANDS_FILE="${BRANDS_FILE:-supabase/brands.json}"
 MIGRATIONS_DIR="${MIGRATIONS_DIR:-supabase/migrations}"
 ONLY="${1:-all}"
@@ -33,6 +95,24 @@ fail=0
 declare -a SUMMARY=()
 
 say() { printf '%s\n' "$*"; }
+
+# بياخد نص من stdin ويشيل منه الرابط والباسورد لو ظهروا في أي رسالة من psql.
+# الرابط بيتبعت في متغير بيئة مش في argv، عشان مايظهرش في ps.
+redact() {
+  DB_URL_FOR_REDACT="${1:-}" python3 -c '
+import os, sys, urllib.parse
+raw = os.environ.get("DB_URL_FOR_REDACT", "")
+pw = ""
+try:
+    pw = urllib.parse.urlsplit(raw).password or ""
+except ValueError:
+    pass
+out = sys.stdin.read()
+for secret in filter(None, [raw, pw]):
+    out = out.replace(secret, "***")
+sys.stdout.write(out)
+'
+}
 
 # السطور اللي بتظهر في صفحة الـworkflow نفسها
 summary() {
@@ -84,8 +164,16 @@ while IFS=$'\t' read -r key schema db_secret; do
     if [ "$DRY_RUN" = "1" ]; then
       say "  (dry-run: مفيش رابط متاح، بس هنعرض الملفات)"
     else
-      say "✗ $key: مفيش connection string (سر $url_var أو DB_URL)"
+      # بنسمّي السر بس، مش قيمته
+      say "✗ $key: مفيش connection string — ضيف السر $url_var في المستودع"
       summary "| $key | — | ✗ ناقص السر \`$url_var\` |"
+      fail=1
+      continue
+    fi
+  else
+    mask_secret "$url"
+    if ! use_connection "$url"; then
+      summary "| $key | — | ✗ الرابط في السر مش مفهوم |"
       fail=1
       continue
     fi
@@ -95,9 +183,18 @@ while IFS=$'\t' read -r key schema db_secret; do
 
   # السكيمة لازم تكون موجودة على المشروع ده (اتعملت بـ platform.provision_store)
   if [ "$DRY_RUN" != "1" ]; then
-    has_schema=$(PGCONNECT_TIMEOUT=15 psql "$url" -X -tAq -v ON_ERROR_STOP=1 \
-      -c "select case when exists (select 1 from information_schema.schemata where schema_name = '$schema') then 'yes' else 'no' end" 2>/dev/null)
-    if [ "$has_schema" != "yes" ]; then
+    probe=$(psql -X -tAq -v ON_ERROR_STOP=1 \
+      -c "select case when exists (select 1 from information_schema.schemata where schema_name = '$schema') then 'yes' else 'no' end" 2>&1)
+    probe_rc=$?
+    if [ "$probe_rc" -ne 0 ]; then
+      # رسالة الاتصال: بنشيل أي أثر للرابط أو الباسورد قبل ما تظهر في اللوج
+      reason=$(printf '%s' "$probe" | redact "$url" | tr '\n' ' ' | cut -c1-300)
+      say "  ✗ مش قادر أوصل لداتابيز المشروع: $reason"
+      summary "| $key | — | ✗ اتصال فاشل (شوف اللوج) |"
+      fail=1
+      continue
+    fi
+    if [ "$probe" != "yes" ]; then
       say "  ✗ السكيمة \"$schema\" مش موجودة على المشروع اللي في السر — اتأكد من brands.json، أو جهّز البراند الأول (platform.provision_store)"
       summary "| $key | — | ✗ السكيمة \`$schema\` مش موجودة |"
       fail=1
@@ -111,12 +208,12 @@ while IFS=$'\t' read -r key schema db_secret; do
   if [ "$DRY_RUN" = "1" ]; then
     web="dry"
   else
-    web=$(PGCONNECT_TIMEOUT=15 psql "$url" -X -tAq -v ON_ERROR_STOP=1 -c "
+    web=$(psql -X -tAq -v ON_ERROR_STOP=1 -c "
       select case
                when to_regclass('$schema.web_orders')        is null then 'no_orders'
                when to_regclass('$schema.storefront_prices') is null then 'no_prices'
                when to_regclass('$schema.web_bundles')       is null then 'no_bundles'
-               else 'yes' end" 2>/dev/null)
+               else 'yes' end" 2>&1)
     [ -z "$web" ] && web="unknown"
   fi
   case "$web" in
@@ -124,6 +221,7 @@ while IFS=$'\t' read -r key schema db_secret; do
     no_orders) say "  • مفيش جداول موقع (web_orders) — ملفات الموقع هتتخطى" ;;
     no_prices) say "  • الموقع موجود بس طبقة الأسعار (storefront_prices) مش متشغّلة — ملفات الموقع هتتخطى" ;;
     no_bundles) say "  • جدول الباكدجات (web_bundles) مش موجود — ملفات الموقع هتتخطى" ;;
+    *) web="unknown"; say "  • مش قادر أحدد جداول الموقع — ملفات الموقع هتتخطى للأمان" ;;
   esac
 
   for f in "${FILES[@]}"; do
@@ -137,6 +235,11 @@ while IFS=$'\t' read -r key schema db_secret; do
         if [ "$web" = "no_prices" ]; then
           say "  ↷ $f — متخطى: طبقة أسعار الموقع (storefront_prices) مش متشغّلة"
           summary "| $key | $f | ↷ متخطى — ملفات الموقع (07) مش متشغّلة |"
+          continue
+        fi
+        if [ "$web" = "unknown" ]; then
+          say "  ↷ $f — متخطى: مش قادر أتأكد من جداول الموقع"
+          summary "| $key | $f | ↷ متخطى — الجداول مش معروفة |"
           continue
         fi
         if [ "$web" = "no_bundles" ]; then
@@ -154,7 +257,7 @@ while IFS=$'\t' read -r key schema db_secret; do
     fi
 
     # هل اتطبّق قبل كده؟
-    applied=$(PGCONNECT_TIMEOUT=15 psql "$url" -X -tAq -v ON_ERROR_STOP=1 \
+    applied=$(psql -X -tAq -v ON_ERROR_STOP=1 \
       -c "select case when to_regclass('$schema.schema_migrations') is null then 'no'
                       when exists (select 1 from $schema.schema_migrations where filename = '$f') then 'yes'
                       else 'no' end" 2>/dev/null)
@@ -171,7 +274,7 @@ while IFS=$'\t' read -r key schema db_secret; do
       sed "s/__S__/$schema/g" "$MIGRATIONS_DIR/$f"
       printf "\ninsert into %s.schema_migrations (filename) values ('%s') on conflict do nothing;\n" "$schema" "$f"
       printf 'commit;\n'
-    } | PGCONNECT_TIMEOUT=15 psql "$url" -X -q -v ON_ERROR_STOP=1 > "$log" 2>&1
+    } | psql -X -q -v ON_ERROR_STOP=1 > "$log" 2>&1
     rc=$?
 
     if [ "$rc" -ne 0 ]; then

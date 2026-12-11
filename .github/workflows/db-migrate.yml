@@ -103,6 +103,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # أول حاجة بعد قراءة السر: نطلب من الـrunner يخفيه هو والباسورد اللي جواه.
+      # GitHub بيخفي قيمة السر نفسها، لكن الباسورد لو ظهر لوحده في رسالة خطأ
+      # مش هيتخفي من غير السطرين دول.
+      - name: اخفي السر قبل أي استخدام
+        run: |
+          if [ -n "${DB_URL:-}" ]; then
+            echo "::add-mask::$DB_URL"
+            printf '%s' "$DB_URL" | python3 scripts/mask-secret.py
+          fi
+
       - name: تأكد إن السر موجود
         # في الـdry-run مش محتاجين أي سر: بنعرض الملفات بس
         if: ${{ inputs.dry_run != true }}
@@ -111,6 +121,7 @@ jobs:
             echo "::error::السر ${{ matrix.db_secret }} مش موجود في المستودع. ضيفه من Settings → Secrets and variables → Actions."
             exit 1
           fi
+          # ملاحظة: مفيش أي طباعة لقيمة السر هنا ولا في أي خطوة تانية
 
       - name: نصّب psql
         run: |
