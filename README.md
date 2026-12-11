@@ -80,6 +80,33 @@ Push to GitHub, import into Vercel, keep the same two env vars, deploy.
 (See `DEPLOY_FROM_IPHONE.md` from the earlier delivery if deploying from
 an iPhone only, with no computer.)
 
+## Product images (WebP copies)
+
+Every product photo uploaded from the POS is written three times into the brand's storage bucket:
+
+- `<name>.webp` — the main image, at most 1200px, quality 0.85. This is the URL saved in the database.
+- `<name>-w1200.webp` — the product page copy, quality 0.82.
+- `<name>-w600.webp` — the card copy used in the storefront lists, quality 0.78.
+
+The storefront derives both copy names from the stored URL (`lib/images.ts` in the storefront repo),
+so there is no database migration, the original is never overwritten, and a missing copy falls back
+to the main image.
+
+Existing photos get their copies from `.github/workflows/image-variants.yml`, which runs on every
+push to `main`, once a day, and from the Actions tab (**Run workflow**). It is idempotent and covers
+every bucket in the project, so a new brand or a new bucket needs no code change.
+The key comes from the repository secret `SUPABASE_SERVICE_KEYS` (Settings → Secrets and variables →
+Actions → New repository secret). One key per project, one per line. Without the secret the workflow
+passes and does nothing.
+
+Run it by hand if you ever want to (`node scripts/reencode-images.mjs --dry-run`, then without
+`--dry-run`). Undo removes only the copies and leaves every original in place:
+
+```
+node scripts/reencode-images.mjs --undo --dry-run
+node scripts/reencode-images.mjs --undo
+```
+
 ## Project structure
 
 ```
