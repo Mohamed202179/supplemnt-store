@@ -51,7 +51,7 @@ jobs:
           SHARP_PATH: ${{ runner.temp }}/img/node_modules/sharp
         run: |
           if [ -z "$SUPABASE_SERVICE_KEYS" ]; then
-            echo "::notice::SUPABASE_SERVICE_KEYS is not set in this repository, skipping."
-            exit 0
+            echo "::error::SUPABASE_SERVICE_KEYS is not set. Settings → Secrets and variables → Actions → New repository secret، الاسم SUPABASE_SERVICE_KEYS ومفتاح service_role لكل مشروع في سطر."
+            exit 1
           fi
           node scripts/reencode-images.mjs ${{ inputs.undo && '--undo' || '' }}
