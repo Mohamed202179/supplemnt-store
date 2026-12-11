@@ -164,10 +164,12 @@ async function reupload(project, bucket, name) {
 async function readHeader(project, bucket, name) {
   const info = await call(project, "GET", `/object/info/public/${encodeURIComponent(bucket)}/${enc(name)}`);
   const fromApi = info.ok && info.json ? info.json.cache_control ?? null : null;
+  const etag = info.ok && info.json ? info.json.etag ?? null : null;
+  const lastModified = info.ok && info.json ? info.json.last_modified ?? null : null;
   // قراءة تانية من اللينك العام نفسه (بكاش باستر) كتأكيد
   const publicUrl = `${project.url}/storage/v1/object/public/${encodeURIComponent(bucket)}/${enc(name)}?cb=${Date.now()}`;
   const pub = await fetch(publicUrl, { headers: { "cache-control": "no-cache" } });
-  return { api: fromApi, served: pub.headers.get("cache-control"), status: pub.status };
+  return { api: fromApi, served: pub.headers.get("cache-control"), status: pub.status, etag, lastModified };
 }
 
 async function rewriteOne(project, bucket, name) {
@@ -219,13 +221,19 @@ for (const job of jobs) {
 
   // بايلوت: أول ملف لوحده، وبعدين نتأكد من الهيدر
   const pilot = todo[0];
+  const before = await readHeader(project, bucket, pilot.name);
   const pilotResult = await rewriteOne(project, bucket, pilot.name);
   if (pilotResult.error) {
     console.error(`✗ فشل البايلوت ${pilot.name}: ${pilotResult.error}`);
     process.exit(1);
   }
   const read = await readHeader(project, bucket, pilot.name);
-  log(`   بايلوت ${pilot.name} (${pilotResult.via}) → API: ${read.api} | served: ${read.served}`);
+  log(`   بايلوت ${pilot.name} (${pilotResult.via})`);
+  log(`      قبل: cache ${before.api} | etag ${before.etag} | آخر تعديل ${before.lastModified}`);
+  log(`      بعد: cache ${read.api} | etag ${read.etag} | آخر تعديل ${read.lastModified} | served ${read.served}`);
+  if (read.etag && before.etag && read.etag !== before.etag) {
+    log("      ملاحظة: الـetag اتغير. البايتات المفروض تكون زي ما هي، فراجع الملف ده قبل ما تكمّل.");
+  }
   if (read.api !== TARGET) {
     console.error(`✗ توقفت: البايلوت رجع "${read.api}" بدل "${TARGET}". مفيش أي ملف تاني اتلمس.`);
     process.exit(1);
