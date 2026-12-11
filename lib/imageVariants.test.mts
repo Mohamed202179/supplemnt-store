@@ -9,7 +9,7 @@
 // ============================================================
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isStaleCopy, sniffImageFormat, variantName } from "./imageVariants.ts";
+import { isStaleCopy, shouldWriteCopy, sniffImageFormat, variantName } from "./imageVariants.ts";
 
 test("PNG متسمّي webp بيتشال حتى لو حجمه مش معروف", () => {
   assert.equal(isStaleCopy({ size: null, mime: "image/png" }, 73703), true);
@@ -63,4 +63,25 @@ test("الصيغة بتتقرا من البايتات مش من نوع المت�
   );
   assert.equal(sniffImageFormat(new Uint8Array([])), "unknown");
   assert.equal(sniffImageFormat(new Uint8Array([0x47, 0x49, 0x46, 0x38])), "unknown");
+});
+
+test("نسخة أصغر وصيغتها مقبولة: بتتكتب", () => {
+  assert.equal(shouldWriteCopy(42000, 73703, "webp"), true);
+  assert.equal(shouldWriteCopy(55000, 73703, "jpg"), true);
+});
+
+test("PNG أو صيغة مش معروفة: مبتتكتبش حتى لو أصغر", () => {
+  assert.equal(shouldWriteCopy(1000, 73703, "png"), false);
+  assert.equal(shouldWriteCopy(1000, 73703, "unknown"), false);
+});
+
+test("نسخة مساوية أو أكبر من الأصل: مبتتكتبش", () => {
+  assert.equal(shouldWriteCopy(73703, 73703, "webp"), false);
+  assert.equal(shouldWriteCopy(276156, 73703, "webp"), false);
+});
+
+test("أحجام غلط: مبتتكتبش", () => {
+  assert.equal(shouldWriteCopy(0, 73703, "webp"), false);
+  assert.equal(shouldWriteCopy(1000, 0, "jpg"), false);
+  assert.equal(shouldWriteCopy(Number.NaN, 73703, "webp"), false);
 });
