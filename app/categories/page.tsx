@@ -76,6 +76,7 @@ async function uploadCategoryImage(
       .upload(path, optimizedFile, {
         upsert: false,
         contentType: optimizedFile.type || file.type,
+        cacheControl: "2592000",
       });
 
     if (error) return { url: null, failed: true };
