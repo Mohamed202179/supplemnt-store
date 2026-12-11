@@ -14,7 +14,7 @@ const items: { href: string; labelKey: TranslationKey; Icon: LucideIcon }[] = [
   { href: "/more", labelKey: "nav_more", Icon: Menu },
 ];
 
-const morePrefixes = ["/more", "/orders", "/purchases", "/suppliers", "/expenses", "/reports", "/debts", "/categories", "/products", "/settings"];
+const morePrefixes = ["/more", "/orders", "/bundles", "/purchases", "/suppliers", "/expenses", "/reports", "/debts", "/categories", "/products", "/settings"];
 
 export default function BottomNav() {
   const pathname = usePathname();

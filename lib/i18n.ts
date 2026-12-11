@@ -124,6 +124,7 @@ const ar = {
   days_remaining_suffix: "يوم متبقي",
   // Web orders (POS)
   nav_orders: "طلبات الموقع",
+  nav_bundles: "الباكدجات",
   orders_title: "طلبات الموقع",
   orders_refresh: "تحديث",
   orders_loading: "جارِ تحميل الطلبات...",
@@ -158,6 +159,8 @@ const ar = {
   order_cancel_no: "رجوع",
   item_orders_label: "طلبات الموقع",
   item_orders_desc: "طلبات العملاء الجاية من الموقع",
+  item_bundles_label: "الباكدجات",
+  item_bundles_desc: "منتجات مع بعض بسعر واحد، تتعمل من هنا وتظهر على الموقع",
 
   // Reports — sales summary card
   reports_sales_summary: "ملخص المبيعات",
@@ -284,6 +287,7 @@ const en: Record<keyof typeof ar, string> = {
   days_remaining_suffix: "days left",
   // Web orders (POS)
   nav_orders: "Web Orders",
+  nav_bundles: "Bundles",
   orders_title: "Web Orders",
   orders_refresh: "Refresh",
   orders_loading: "Loading orders...",
@@ -318,6 +322,8 @@ const en: Record<keyof typeof ar, string> = {
   order_cancel_no: "Back",
   item_orders_label: "Web Orders",
   item_orders_desc: "Customer orders placed on the website",
+  item_bundles_label: "Bundles",
+  item_bundles_desc: "Products together at one price, built here and shown on the site",
 
   reports_sales_summary: "Sales summary",
   reports_total_sales: "Total sales",

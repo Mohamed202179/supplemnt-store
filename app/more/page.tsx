@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, Globe, ShoppingBag, Tag, ShoppingCart, Truck, CreditCard, BarChart3, Receipt, Settings, Users, ClipboardCheck, LogOut, LucideIcon } from "lucide-react";
+import { Boxes, ChevronLeft, Globe, ShoppingBag, Tag, ShoppingCart, Truck, CreditCard, BarChart3, Receipt, Settings, Users, ClipboardCheck, LogOut, LucideIcon } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import PageHeader from "@/components/PageHeader";
 import { useLanguage } from "@/components/LanguageProvider";
@@ -30,6 +30,7 @@ const sections: MoreSection[] = [
     items: [
       { href: "/products", Icon: ShoppingBag, labelKey: "item_products_label", descKey: "item_products_desc", ownerOnly: true },
       { href: "/categories", Icon: Tag, labelKey: "item_categories_label", descKey: "item_categories_desc", ownerOnly: true },
+      { href: "/bundles", Icon: Boxes, labelKey: "item_bundles_label", descKey: "item_bundles_desc", ownerOnly: true, v2Only: true },
     ],
   },
   {
