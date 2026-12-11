@@ -11,6 +11,8 @@ import PageHeader from "@/components/PageHeader";
 import PaymentMethodPicker from "@/components/PaymentMethodPicker";
 import AddDebtForm from "@/components/AddDebtForm";
 import { useRole } from "@/components/RoleProvider";
+import WhatsAppIcon from "@/components/WhatsAppIcon";
+import { waLink } from "@/lib/whatsapp";
 
 export default function CustomersPage() {
   const router = useRouter();
@@ -348,20 +350,33 @@ export default function CustomersPage() {
                   </div>
                 ) : (
                   <>
-                    <Link href={`/customers/${c.id}`} className="block active:opacity-70">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <p className="font-bold text-gray-900 dark:text-gray-100">{c.name}</p>
-                          <p className="text-xs text-gray-400 dark:text-gray-500">{c.phone || "بدون رقم هاتف"}</p>
+                    <div className="flex items-center gap-2">
+                      <Link href={`/customers/${c.id}`} className="block min-w-0 flex-1 active:opacity-70">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <p className="font-bold text-gray-900 dark:text-gray-100">{c.name}</p>
+                            <p className="text-xs text-gray-400 dark:text-gray-500">{c.phone || "بدون رقم هاتف"}</p>
+                          </div>
+                          <div className="text-left">
+                            <p className="text-xs text-gray-400 dark:text-gray-500">الرصيد المستحق</p>
+                            <p className={`font-bold ${c.current_debt > 0 ? "text-red-600" : "text-brand-700 dark:text-brand-300"}`}>
+                              {formatEGP(c.current_debt)}
+                            </p>
+                          </div>
                         </div>
-                        <div className="text-left">
-                          <p className="text-xs text-gray-400 dark:text-gray-500">الرصيد المستحق</p>
-                          <p className={`font-bold ${c.current_debt > 0 ? "text-red-600" : "text-brand-700 dark:text-brand-300"}`}>
-                            {formatEGP(c.current_debt)}
-                          </p>
-                        </div>
-                      </div>
-                    </Link>
+                      </Link>
+                      {waLink(c.phone) && (
+                        <a
+                          href={waLink(c.phone)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`محادثة واتساب مع ${c.name}`}
+                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-white shadow-sm transition active:scale-95 active:bg-[#1da851]"
+                        >
+                          <WhatsAppIcon className="h-5 w-5" />
+                        </a>
+                      )}
+                    </div>
                     <div className="mt-2 flex gap-2 border-t border-gray-100 dark:border-gray-800 pt-2">
                       {c.current_debt > 0 && (
                         <button
