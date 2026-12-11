@@ -59,7 +59,7 @@ export default function SettingsPage() {
     const ext = file.name.split(".").pop();
     const path = `header-${Date.now()}.${ext}`;
 
-    const { error: uploadErr } = await supabase.storage.from(brand.assetsBucket).upload(path, file, { upsert: false });
+    const { error: uploadErr } = await supabase.storage.from(brand.assetsBucket).upload(path, file, { upsert: false, cacheControl: "2592000" });
 
     if (uploadErr) {
       setUploadingHeader(false);
