@@ -22,9 +22,9 @@ on:
   workflow_dispatch:
     inputs:
       brand:
-        description: "brand key من supabase/brands.json، أو all"
+        description: "brand key من supabase/brands.json، أو all — لازم تكتبه بنفسك"
         required: true
-        default: all
+        default: ""
       dry_run:
         description: "اعرض بس من غير ما تلمس الداتابيز"
         type: boolean
@@ -58,13 +58,17 @@ jobs:
             exit 1
           fi
           # كل براند لازم يكون كامل، وإلا بنفشل بدل ما نتخطاه بهدوء
-          bad=$(jq -r '.brands[] | select((.key|type)!="string" or (.schema|type)!="string" or (.db_secret|type)!="string" or (.has_storefront|type)!="boolean") | .key // "?"' supabase/brands.json)
+          bad=$(jq -r '.brands[] | select((.key|type)!="string" or (.schema|type)!="string" or (.db_secret|type)!="string") | .key // "?"' supabase/brands.json)
           if [ -n "$bad" ]; then
-            echo "::error file=supabase/brands.json::براند ناقص key أو schema أو db_secret أو has_storefront: $bad"
+            echo "::error file=supabase/brands.json::براند ناقص key أو schema أو db_secret: $bad"
+            exit 1
+          fi
+          if [ -z "$WANT" ]; then
+            echo "::error::اكتب اسم براند أو all. مفيش براند افتراضي — عشان مفيش تشغيل على كل البراندات بالغلط."
             exit 1
           fi
           matrix=$(jq -c --arg want "$WANT" \
-            '[.brands[] | select($want == "all" or .key == $want) | {key, schema, has_storefront, db_secret}]' \
+            '[.brands[] | select($want == "all" or .key == $want) | {key, schema, db_secret}]' \
             supabase/brands.json)
           count=$(printf '%s' "$matrix" | jq 'length')
           if [ "$count" -eq 0 ]; then
@@ -76,7 +80,9 @@ jobs:
           {
             echo "## هيتنفّذ على $count براند"
             echo ""
-            jq -r '.brands[] | "- **\(.key)** · schema: `\(.schema)` · متجر: \(.has_storefront) · السر: `\(.db_secret)`"' supabase/brands.json
+            jq -r '.brands[] | "- **\(.key)** · schema: `\(.schema)` · السر: `\(.db_secret)`"' supabase/brands.json
+            echo ""
+            echo "ملفات الموقع (web_*) بتتخطى لوحدها على أي براند مفيهاش جداول موقع — القرار من الداتابيز نفسها."
           } >> "$GITHUB_STEP_SUMMARY"
 
   migrate:

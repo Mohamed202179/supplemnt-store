@@ -25,7 +25,7 @@
 do $guard$
 begin
   if to_regclass('__S__.storefront_prices') is null then
-    raise exception 'البراند __S__ مالوش طبقة أسعار الموقع (storefront_prices). شغّل ملفات الموقع الأول، أو خلّي has_storefront=false في supabase/brands.json';
+    raise exception 'البراند __S__ مالوش جداول موقع (storefront_prices). المشغّل المفروض يتخطى الملف ده لوحده؛ لو وصلت هنا يبقى الملف اتشغّل بإيدك على سكيمة غلط';
   end if;
 end
 $guard$;

@@ -16,7 +16,9 @@
 #     لو الملف فشل، مفيش حاجة منه بتتثبت.
 #   * جدول <schema>.schema_migrations بيسجّل اللي اتطبّق، فالملف اللي خلص
 #     مش بيتنفّذ تاني.
-#   * ملفات الموقع (web_*) بتتخطى لو البراند مالوش متجر، أو لو الجدول مش موجود.
+#   * ملفات الموقع (web_*) بتتخطى لو الداتابيز نفسها مفيهاش جداول الموقع
+#     (web_orders / storefront_prices / web_bundles). مفيش أي علامة في الملفات
+#     بتقول إن البراند عنده موقع، فمستحيل حد يغلط فيها.
 #   * أي فشل بيوقف البراند ده ويرجّع كود غير صفر، فالـworkflow يبقى أحمر.
 # ============================================================
 set -uo pipefail
@@ -61,7 +63,7 @@ summary "| البراند | الملف | النتيجة |"
 summary "| --- | --- | --- |"
 
 brand_count=0
-while IFS=$'\t' read -r key schema has_storefront db_secret; do
+while IFS=$'\t' read -r key schema db_secret; do
   [ -z "${key:-}" ] && continue
   if [ "$ONLY" != "all" ] && [ "$ONLY" != "$key" ]; then continue; fi
   brand_count=$((brand_count + 1))
@@ -103,28 +105,43 @@ while IFS=$'\t' read -r key schema has_storefront db_secret; do
     fi
   fi
 
-  # هل البراند عنده متجر فعلًا؟ (الملفات اللي بتلمس جداول الموقع)
-  storefront=0
-  if [ "$has_storefront" = "true" ]; then
-    if [ "$DRY_RUN" = "1" ]; then
-      storefront=1
-    else
-      has_web=$(PGCONNECT_TIMEOUT=15 psql "$url" -X -tAq -v ON_ERROR_STOP=1 \
-        -c "select case when to_regclass('$schema.web_orders') is null then 'no' else 'yes' end" 2>/dev/null)
-      if [ "$has_web" = "yes" ]; then
-        storefront=1
-      else
-        say "  • البراند معلّم إنه عنده متجر، بس جداول الموقع مش موجودة — ملفات الموقع هتتخطى"
-      fi
-    fi
+  # هل الداتابيز فيها جداول الموقع؟ بنسأل الداتابيز نفسها، مش علامة في الملفات.
+  # web = yes / no_orders / no_prices / no_bundles
+  web="unknown"
+  if [ "$DRY_RUN" = "1" ]; then
+    web="dry"
+  else
+    web=$(PGCONNECT_TIMEOUT=15 psql "$url" -X -tAq -v ON_ERROR_STOP=1 -c "
+      select case
+               when to_regclass('$schema.web_orders')        is null then 'no_orders'
+               when to_regclass('$schema.storefront_prices') is null then 'no_prices'
+               when to_regclass('$schema.web_bundles')       is null then 'no_bundles'
+               else 'yes' end" 2>/dev/null)
+    [ -z "$web" ] && web="unknown"
   fi
+  case "$web" in
+    yes)       say "  • الداتابيز فيها جداول الموقع — ملفات الموقع هتشتغل" ;;
+    no_orders) say "  • مفيش جداول موقع (web_orders) — ملفات الموقع هتتخطى" ;;
+    no_prices) say "  • الموقع موجود بس طبقة الأسعار (storefront_prices) مش متشغّلة — ملفات الموقع هتتخطى" ;;
+    no_bundles) say "  • جدول الباكدجات (web_bundles) مش موجود — ملفات الموقع هتتخطى" ;;
+  esac
 
   for f in "${FILES[@]}"; do
     case "$f" in
       0002_*|*_web_*)
-        if [ "$storefront" != "1" ]; then
-          say "  ↷ $f — متخطى (مفيش متجر)"
-          summary "| $key | $f | ↷ متخطى (مفيش متجر) |"
+        if [ "$web" = "no_orders" ]; then
+          say "  ↷ $f — متخطى: مفيش جداول موقع على السكيمة دي"
+          summary "| $key | $f | ↷ متخطى — مفيش جداول موقع |"
+          continue
+        fi
+        if [ "$web" = "no_prices" ]; then
+          say "  ↷ $f — متخطى: طبقة أسعار الموقع (storefront_prices) مش متشغّلة"
+          summary "| $key | $f | ↷ متخطى — ملفات الموقع (07) مش متشغّلة |"
+          continue
+        fi
+        if [ "$web" = "no_bundles" ]; then
+          say "  ↷ $f — متخطى: جدول web_bundles مش موجود"
+          summary "| $key | $f | ↷ متخطى — جدول الباكدجات مش موجود (شغّل 07) |"
           continue
         fi
         ;;
@@ -172,7 +189,7 @@ while IFS=$'\t' read -r key schema has_storefront db_secret; do
     say "  ✓ $f — تم"
     summary "| $key | $f | ✓ تم |"
   done
-done < <(jq -r '.brands[] | [.key, .schema, (.has_storefront|tostring), .db_secret] | @tsv' "$BRANDS_FILE")
+done < <(jq -r '.brands[] | [.key, .schema, .db_secret] | @tsv' "$BRANDS_FILE")
 
 if [ "$brand_count" -eq 0 ]; then
   say "مفيش براند بالاسم ده في $BRANDS_FILE"
