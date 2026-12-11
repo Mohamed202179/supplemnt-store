@@ -34,13 +34,16 @@ function storagePath(url: string): string | null {
   return path;
 }
 
-const variantName = (path: string, width: number) =>
-  `${path.replace(/\.[^./]+$/, "")}-w${width}.webp`;
+type VariantFormat = "webp" | "jpg";
+
+const variantName = (path: string, width: number, format: VariantFormat) =>
+  `${path.replace(/\.[^./]+$/, "")}-w${width}.${format}`;
 
 function drawToBlob(
   bitmap: ImageBitmap,
   maxDimension: number,
-  quality: number
+  quality: number,
+  type: string
 ): Promise<Blob | null> {
   const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
@@ -50,12 +53,13 @@ function drawToBlob(
   if (!context) return Promise.resolve(null);
   context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   return new Promise((resolve) => {
-    canvas.toBlob(resolve, "image/webp", quality);
+    canvas.toBlob(resolve, type, quality);
   });
 }
 
-// مش كل المتصفحات بتعمل WebP. اللي مش بيعرف (زي سفاري) بيرجّع PNG من
-// غير ما يقول، وحجمه أكبر من الأصل. فبنسأل المتصفح الأول قبل ما نلمس أي حاجة.
+// مش كل المتصفحات بتعمل WebP. اللي مش بيعرف (زي سفاري على الآيفون) بيرجّع PNG
+// من غير ما يقول، وحجمه أكبر من الأصل. فبنسأل المتصفح الأول: لو بيعرف WebP
+// بنكتب .webp، ولو مش بيعرف بنكتب .jpg (أكبر شوية من WebP وأصغر بكتير من الأصل).
 async function canEncodeWebp(): Promise<boolean> {
   try {
     const canvas = document.createElement("canvas");
@@ -115,14 +119,6 @@ export default function ImageBackfill() {
   }
 
   async function run() {
-    if (webpOk === false) {
-      setError(
-        "المتصفح ده مش بيعمل صور WebP، فمش هينفع يعمل النسخ. افتح نفس الصفحة من " +
-          "Chrome أو Edge على الكمبيوتر أو من موبايل أندرويد. مفيش حاجة اتغيرت."
-      );
-      return;
-    }
-
     setRunning(true);
     stopRef.current = false;
     setResult("");
@@ -132,6 +128,14 @@ export default function ImageBackfill() {
     setCounts(tally);
 
     try {
+      const canWebp = webpOk === null ? await canEncodeWebp() : webpOk;
+      if (webpOk === null) setWebpOk(canWebp);
+      const format: VariantFormat = canWebp ? "webp" : "jpg";
+      const quality: Record<number, number> = canWebp
+        ? { 1200: 0.82, 600: 0.78 }
+        : { 1200: 0.82, 600: 0.8 };
+      const mime = `image/${format}`;
+
       const [products, groups] = await Promise.all([
         supabase.from("products").select("image_url"),
         supabase.from("product_groups").select("image_url"),
@@ -195,23 +199,20 @@ export default function ImageBackfill() {
           let wrote = 0;
           let permissionStopped = false;
 
-          for (const [width, quality] of [
-            [1200, 0.82],
-            [600, 0.78],
-          ] as const) {
+          for (const width of [1200, 600] as const) {
             if (width === 1200 && heroFits) continue;
 
-            const name = variantName(target.path, width);
+            const name = variantName(target.path, width, format);
             if (have.has(name)) continue;
 
-            const blob = await drawToBlob(bitmap, width, quality);
+            const blob = await drawToBlob(bitmap, width, quality[width], mime);
 
-            // المتصفح رجّع حاجة مش WebP (PNG غالبًا): منكتبهاش باسم .webp
-            if (!blob || blob.type !== "image/webp") {
+            // المتصفح رجّع صيغة تانية غير اللي طلبناها: منكتبهاش.
+            if (!blob || blob.type !== mime) {
               bitmap.close();
               setError(
-                "المتصفح ده بيرجّع صورة بصيغة تانية مش WebP، فمش هنكتب نسخ غلط. " +
-                  "افتح الصفحة من Chrome أو Edge وكرر. مفيش حاجة اتغيرت في الصور الأصلية."
+                "المتصفح رجّع صورة بصيغة مختلفة عن المطلوب، فمش هنكتب نسخ غلط. " +
+                  "مفيش حاجة اتغيرت في الصور الأصلية."
               );
               setResult(`اتوقف عند ${tally.done} صورة من ${tally.total}.`);
               return;
@@ -224,7 +225,7 @@ export default function ImageBackfill() {
 
             const { error: uploadError } = await bucket.upload(name, blob, {
               upsert: overwrite,
-              contentType: "image/webp",
+              contentType: mime,
               cacheControl: "3600",
             });
 
@@ -244,6 +245,14 @@ export default function ImageBackfill() {
             have.add(name);
             made += blob.size;
             wrote++;
+
+            // لو بنكتب JPEG، بنشيل نسخة WebP القديمة (اللي المتصفح اللي مش
+            // بيعمل WebP كتبها PNG بالغلط) عشان الموقع ما يفضلهاش ياخدها.
+            if (format === "jpg") {
+              const stale = variantName(target.path, width, "webp");
+              await bucket.remove([stale]);
+              have.delete(stale);
+            }
           }
 
           bitmap.close();
@@ -302,9 +311,9 @@ export default function ImageBackfill() {
       </p>
 
       {webpOk === false && (
-        <p className="mb-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">
-          المتصفح ده مش بيعمل صور WebP. افتح نفس الصفحة من Chrome أو Edge على
-          الكمبيوتر، أو من موبايل أندرويد، وهتلاقي الزرار شغال.
+        <p className="mb-3 rounded-xl bg-gray-100 p-3 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+          المتصفح ده مش بيعمل صور WebP، فالنسخ هتتعمل JPEG. النتيجة أصغر من الأصل
+          بكتير، ولو حبيت WebP بالظبط افتح الصفحة من Chrome أو Edge.
         </p>
       )}
 
@@ -322,7 +331,7 @@ export default function ImageBackfill() {
         <button
           type="button"
           onClick={run}
-          disabled={running || webpOk === false}
+          disabled={running}
           className="rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
         >
           {running ? "بيشتغل..." : "اضغط الصور القديمة"}
