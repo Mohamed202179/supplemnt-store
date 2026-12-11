@@ -445,18 +445,6 @@ export default function SaleDetailPage({ params }: { params: { id: string } }) {
     }
   }
 
-  // تنزيل صورة الفاتورة كملف — عشان الكاشير يبعتها «مستند» من جوه واتساب
-  // (اختيار صورة/مستند بيحصل جوه واتساب نفسه، مش من الصفحة).
-  function saveInvoiceImage() {
-    const file = imageRef.current;
-    if (!file) {
-      flash(imageState === "preparing" ? "جارِ تجهيز الصورة… اضغط مرة أخرى بعد ثانية" : "تعذّر تجهيز صورة الفاتورة");
-      return;
-    }
-    downloadBlob(file, file.name);
-    flash("تم تنزيل صورة الفاتورة — ارفقها في واتساب من «مستند»", 6000);
-  }
-
   // تجهيز الصورة في الخلفية أول ما بيانات الفاتورة تحمّل
   useEffect(() => {
     if (loading || !sale) return;
@@ -684,7 +672,6 @@ export default function SaleDetailPage({ params }: { params: { id: string } }) {
           text={buildWhatsAppText()}
           imageState={imageState}
           onShareImage={() => void shareInvoice()}
-          onSaveImage={saveInvoiceImage}
         />
 
         {/* تفاصيل الحساب */}

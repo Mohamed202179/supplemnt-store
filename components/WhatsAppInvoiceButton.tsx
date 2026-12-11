@@ -1,17 +1,13 @@
 "use client";
 
-// زرارين للفاتورة:
-//   ١) «إرسال الفاتورة صورة على واتساب» — بيشارك صورة الفاتورة نفسها اللي
-//      بيجهّزها lib/invoiceImage.ts عن طريق shareInvoice() بتاعة زرار «مشاركة».
-//      واتساب بيستقبلها كصورة، ومفيش طريقة من الصفحة نختار منها «مستند».
-//   ٢) «حفظ صورة الفاتورة كملف» — بتنزّل نفس الصورة على الجهاز، فيرفقها
-//      الكاشير في واتساب من «مستند» بنفسه.
-// لو الجهاز مش بيدعم مشاركة الملفات (غالبًا الكمبيوتر): الأول بيرجع للينك
-// wa.me برسالة مكتوبة عشان الزرار مايبقاش بيعمل حاجة.
+// زرار واحد للفاتورة: «إرسال الفاتورة صورة على واتساب» — بيشارك صورة
+// الفاتورة نفسها اللي بيجهّزها lib/invoiceImage.ts عن طريق shareInvoice()
+// بتاعة زرار «مشاركة». واتساب بيستقبلها كصورة، والكاشير بيختار الشات.
+// لو الجهاز مش بيدعم مشاركة الملفات (غالبًا الكمبيوتر): بيرجع للينك wa.me
+// برسالة مكتوبة عشان الزرار مايبقاش بيعمل حاجة.
 // مفيش API ولا مفاتيح ولا تكلفة.
 
 import { useEffect, useState } from "react";
-import { Download } from "lucide-react";
 import { waLink } from "@/lib/whatsapp";
 
 function WhatsAppGlyph({ className }: { className?: string }) {
@@ -24,8 +20,6 @@ function WhatsAppGlyph({ className }: { className?: string }) {
 
 const BTN =
   "flex w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] py-3.5 text-sm font-bold text-white shadow-sm transition active:scale-[0.99] active:bg-[#1da851]";
-const BTN_2 =
-  "flex w-full items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white py-3 text-sm font-bold text-gray-700 transition active:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200";
 const CAP = "mt-1 text-center text-[11px] text-gray-400 dark:text-gray-500";
 
 export default function WhatsAppInvoiceButton({
@@ -33,13 +27,11 @@ export default function WhatsAppInvoiceButton({
   text,
   imageState,
   onShareImage,
-  onSaveImage,
 }: {
   phone: string | null | undefined;
   text: string;
   imageState: "preparing" | "ready" | "failed";
   onShareImage: () => void;
-  onSaveImage: () => void;
 }) {
   const href = waLink(phone, text);
   // هل الجهاز بيعرف يشارك ملفات؟ (الموبايل: أيوه، الكمبيوتر: غالبًا لأ)
@@ -86,17 +78,6 @@ export default function WhatsAppInvoiceButton({
             إرسال الفاتورة نص على واتساب
           </a>
           <p className={CAP}>الجهاز ده مش بيشارك صور — الرسالة بتتبعت مكتوبة على رقم العميل</p>
-        </div>
-      )}
-
-      {/* ٢) تنزيل الصورة، للعميل اللي عايز يبعتها «مستند» من جوه واتساب */}
-      {canImage && (
-        <div>
-          <button type="button" onClick={onSaveImage} className={BTN_2}>
-            <Download className="h-4 w-4" />
-            حفظ صورة الفاتورة كملف
-          </button>
-          <p className={CAP}>تنزل على الجهاز — ترفقها في واتساب من «مستند»</p>
         </div>
       )}
 
