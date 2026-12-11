@@ -22,6 +22,7 @@ import { useRole } from "@/components/RoleProvider";
 import { useMemberNames } from "@/lib/useMemberNames";
 import { useTheme } from "@/components/ThemeProvider";
 import PaymentMethodIcon from "@/components/PaymentMethodIcon";
+import WhatsAppInvoiceButton from "@/components/WhatsAppInvoiceButton";
 import { renderInvoiceImage, InvoiceImageData } from "@/lib/invoiceImage";
 import {
   CalendarDays,
@@ -310,6 +311,28 @@ export default function SaleDetailPage({ params }: { params: { id: string } }) {
     lines.push(`المدفوع: ${formatEGP(sale.paid_amount)}`);
     if (retNet > 0) lines.push(`المرتجع: - ${formatEGP(retNet)}`);
     if (remainingAfter > 0) lines.push(`المتبقي: ${formatEGP(remainingAfter)}`);
+    lines.push("شكرًا لتعاملكم معنا 🙏");
+    return lines.join("\n");
+  }
+
+  // رسالة الواتساب: بتوصل للعميل كأن المتجر هو اللي كاتبها — اسم المتجر، رقم
+  // الفاتورة، الأصناف بالكمية والسعر، الإجمالي، وسطر شكر واحد في الآخر.
+  function buildWhatsAppText(): string {
+    if (!sale) return "";
+    const lines: string[] = [];
+    lines.push(`فاتورة ${brand.name} رقم ${sale.invoice_number}${sale.status === "cancelled" ? " (ملغاة)" : ""}`);
+    lines.push("");
+    for (const it of items) {
+      const qty = Number(it.quantity);
+      // صنف واحد: السعر على طول. أكتر من واحد: الكمية × سعر الوحدة = الإجمالي.
+      // الشكل ده أقرب للي متجر بيكتبه، ومش جدول أسعار مرميّ في الشات.
+      const price = qty > 1 ? `${formatQty(it.quantity)} × ${formatEGP(it.unit_price)} = ${formatEGP(it.line_total)}` : formatEGP(it.line_total);
+      lines.push(`• ${it.product_name_snapshot} — ${price}`);
+    }
+    lines.push("");
+    lines.push(`الإجمالي: ${formatEGP(sale.total)}`);
+    if (remainingAfter > 0) lines.push(`المتبقي: ${formatEGP(remainingAfter)}`);
+    lines.push("");
     lines.push("شكرًا لتعاملكم معنا 🙏");
     return lines.join("\n");
   }
@@ -642,6 +665,9 @@ export default function SaleDetailPage({ params }: { params: { id: string } }) {
             <Wallet className="h-4 w-4" />
           </span>
         </div>
+
+        {/* واتساب: الزرار تحت الإجمالي على طول — أول حاجة الكاشير بيشوفها بعد الفاتورة */}
+        <WhatsAppInvoiceButton phone={customer?.phone ?? null} text={buildWhatsAppText()} />
 
         {/* تفاصيل الحساب */}
         <div className="space-y-1.5 rounded-2xl border border-gray-100 bg-white p-3 text-sm shadow-sm dark:border-gray-800 dark:bg-gray-900">
