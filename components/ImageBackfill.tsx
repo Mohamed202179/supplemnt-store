@@ -1,13 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 import { brand } from "@/lib/brand";
 
 // ضغط الصور القديمة من المتصفح، تحت جلسة صاحب المتجر نفسه:
 // بيقرا لينكات صور المنتجات من القاعدة، وينزّل الأصل، ويعمل نسختين WebP
 // جنبه في نفس الـbucket: -w1200.webp لصفحة المنتج و -w600.webp للكارت.
-// الأصل ما بيتلمسش، واللي خلص بيتخطى في التشغيل اللي بعده.
+// الأصل ما بيتلمسش، ومفيش نسخة بتتكتب لو طلعت مش أصغر من الأصل.
 
 const MIN_KB = 40;
 
@@ -54,6 +54,22 @@ function drawToBlob(
   });
 }
 
+// مش كل المتصفحات بتعمل WebP. اللي مش بيعرف (زي سفاري) بيرجّع PNG من
+// غير ما يقول، وحجمه أكبر من الأصل. فبنسأل المتصفح الأول قبل ما نلمس أي حاجة.
+async function canEncodeWebp(): Promise<boolean> {
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = 4;
+    canvas.height = 4;
+    const blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob(resolve, "image/webp", 0.8);
+    });
+    return !!blob && blob.type === "image/webp";
+  } catch {
+    return false;
+  }
+}
+
 const isExists = (message: string, status?: string) =>
   status === "409" || /already exists|duplicate|resource already/i.test(message);
 
@@ -67,7 +83,19 @@ export default function ImageBackfill() {
   const [current, setCurrent] = useState("");
   const [result, setResult] = useState("");
   const [error, setError] = useState("");
+  const [overwrite, setOverwrite] = useState(true);
+  const [webpOk, setWebpOk] = useState<boolean | null>(null);
   const stopRef = useRef(false);
+
+  useEffect(() => {
+    let alive = true;
+    canEncodeWebp().then((ok) => {
+      if (alive) setWebpOk(ok);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   async function existingCopies(): Promise<Set<string>> {
     const names = new Set<string>();
@@ -81,13 +109,20 @@ export default function ImageBackfill() {
         if (!data || data.length < 100) break;
       }
     } catch {
-      // القايمة مش ضرورية: لو مقدرناش نقراها بنحاول رفع كل نسخة،
-      // والموجود بيرجع "موجود" وبيتخطى.
+      // القايمة مش ضرورية: من غيرها بنحاول رفع كل نسخة، والموجود بيرجع "موجود".
     }
     return names;
   }
 
   async function run() {
+    if (webpOk === false) {
+      setError(
+        "المتصفح ده مش بيعمل صور WebP، فمش هينفع يعمل النسخ. افتح نفس الصفحة من " +
+          "Chrome أو Edge على الكمبيوتر أو من موبايل أندرويد. مفيش حاجة اتغيرت."
+      );
+      return;
+    }
+
     setRunning(true);
     stopRef.current = false;
     setResult("");
@@ -124,7 +159,7 @@ export default function ImageBackfill() {
         return;
       }
 
-      const have = await existingCopies();
+      const have = overwrite ? new Set<string>() : await existingCopies();
       const bucket = supabase.storage.from(brand.imageBucket);
 
       for (const target of targets) {
@@ -156,26 +191,41 @@ export default function ImageBackfill() {
           const originalIsWebp = source.type === "image/webp";
           const heroFits = originalIsWebp && bitmap.width <= 1200;
 
-          const heroName = variantName(target.path, 1200);
-          const cardName = variantName(target.path, 600);
-
           let made = 0;
           let wrote = 0;
           let permissionStopped = false;
 
-          for (const [width, quality, name] of [
-            [1200, 0.82, heroName],
-            [600, 0.78, cardName],
+          for (const [width, quality] of [
+            [1200, 0.82],
+            [600, 0.78],
           ] as const) {
             if (width === 1200 && heroFits) continue;
+
+            const name = variantName(target.path, width);
             if (have.has(name)) continue;
 
             const blob = await drawToBlob(bitmap, width, quality);
-            if (!blob) continue;
+
+            // المتصفح رجّع حاجة مش WebP (PNG غالبًا): منكتبهاش باسم .webp
+            if (!blob || blob.type !== "image/webp") {
+              bitmap.close();
+              setError(
+                "المتصفح ده بيرجّع صورة بصيغة تانية مش WebP، فمش هنكتب نسخ غلط. " +
+                  "افتح الصفحة من Chrome أو Edge وكرر. مفيش حاجة اتغيرت في الصور الأصلية."
+              );
+              setResult(`اتوقف عند ${tally.done} صورة من ${tally.total}.`);
+              return;
+            }
+
+            // النسخة مش أصغر من الأصل؟ مش بنكتبها.
+            if (blob.size >= source.size) {
+              continue;
+            }
 
             const { error: uploadError } = await bucket.upload(name, blob, {
-              upsert: false,
+              upsert: overwrite,
               contentType: "image/webp",
+              cacheControl: "3600",
             });
 
             if (uploadError) {
@@ -221,7 +271,6 @@ export default function ImageBackfill() {
           setCounts({ ...tally });
         }
 
-        // نسيب المتصفح يتنفس بين كل صورة والتانية
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
 
@@ -249,14 +298,31 @@ export default function ImageBackfill() {
       <h2 className="mb-1 text-sm font-bold text-gray-900 dark:text-gray-100">ضغط الصور القديمة</h2>
       <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
         بيعمل نسختين WebP لكل صورة منتج قديمة: واحدة 1200px لصفحة المنتج وواحدة
-        600px للكارت. الأصل ما بيتلمسش، واللي خلص بيتخطى لو شغّلته تاني.
+        600px للكارت. الأصل ما بيتلمسش، ومفيش نسخة بتتكتب إلا لو طلعت أصغر من الأصل.
       </p>
 
-      <div className="mt-4 flex flex-wrap items-center gap-3">
+      {webpOk === false && (
+        <p className="mb-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">
+          المتصفح ده مش بيعمل صور WebP. افتح نفس الصفحة من Chrome أو Edge على
+          الكمبيوتر، أو من موبايل أندرويد، وهتلاقي الزرار شغال.
+        </p>
+      )}
+
+      <label className="mb-3 flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+        <input
+          type="checkbox"
+          checked={overwrite}
+          onChange={(e) => setOverwrite(e.target.checked)}
+          disabled={running}
+        />
+        استبدل النسخ الموجودة (لو كانت اتعملت قبل كده بحجم غلط)
+      </label>
+
+      <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
           onClick={run}
-          disabled={running}
+          disabled={running || webpOk === false}
           className="rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
         >
           {running ? "بيشتغل..." : "اضغط الصور القديمة"}
@@ -296,9 +362,7 @@ export default function ImageBackfill() {
       )}
 
       {error && (
-        <p className="mt-3 rounded-xl bg-red-50 p-3 text-xs text-red-600">
-          {error}
-        </p>
+        <p className="mt-3 rounded-xl bg-red-50 p-3 text-xs text-red-600">{error}</p>
       )}
 
       <p className="mt-3 text-[11px] text-gray-400">
