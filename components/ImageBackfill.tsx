@@ -1,0 +1,310 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { supabase } from "@/lib/supabase/client";
+import { brand } from "@/lib/brand";
+
+// ضغط الصور القديمة من المتصفح، تحت جلسة صاحب المتجر نفسه:
+// بيقرا لينكات صور المنتجات من القاعدة، وينزّل الأصل، ويعمل نسختين WebP
+// جنبه في نفس الـbucket: -w1200.webp لصفحة المنتج و -w600.webp للكارت.
+// الأصل ما بيتلمسش، واللي خلص بيتخطى في التشغيل اللي بعده.
+
+const MIN_KB = 40;
+
+type Counts = {
+  total: number;
+  done: number;
+  skipped: number;
+  failed: number;
+  before: number;
+  after: number;
+};
+
+const empty: Counts = { total: 0, done: 0, skipped: 0, failed: 0, before: 0, after: 0 };
+
+const kb = (n: number) => `${Math.round(n / 1024)} KB`;
+const mb = (n: number) => `${(n / 1048576).toFixed(2)} ميجا`;
+
+function storagePath(url: string): string | null {
+  const marker = `/storage/v1/object/public/${brand.imageBucket}/`;
+  const at = url.indexOf(marker);
+  if (at === -1) return null;
+  const path = decodeURIComponent(url.slice(at + marker.length).split("?")[0]);
+  if (/-w(600|1200)\.webp$/i.test(path)) return null;
+  return path;
+}
+
+const variantName = (path: string, width: number) =>
+  `${path.replace(/\.[^./]+$/, "")}-w${width}.webp`;
+
+function drawToBlob(
+  bitmap: ImageBitmap,
+  maxDimension: number,
+  quality: number
+): Promise<Blob | null> {
+  const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) return Promise.resolve(null);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve) => {
+    canvas.toBlob(resolve, "image/webp", quality);
+  });
+}
+
+const isExists = (message: string, status?: string) =>
+  status === "409" || /already exists|duplicate|resource already/i.test(message);
+
+const isDenied = (message: string, status?: string) =>
+  status === "403" ||
+  /row-level security|policy|not authorized|unauthorized|jwt/i.test(message);
+
+export default function ImageBackfill() {
+  const [running, setRunning] = useState(false);
+  const [counts, setCounts] = useState<Counts>(empty);
+  const [current, setCurrent] = useState("");
+  const [result, setResult] = useState("");
+  const [error, setError] = useState("");
+  const stopRef = useRef(false);
+
+  async function existingCopies(): Promise<Set<string>> {
+    const names = new Set<string>();
+    try {
+      for (let offset = 0; offset < 2000; offset += 100) {
+        const { data, error: listError } = await supabase.storage
+          .from(brand.imageBucket)
+          .list("", { limit: 100, offset });
+        if (listError) break;
+        (data ?? []).forEach((row) => names.add(row.name));
+        if (!data || data.length < 100) break;
+      }
+    } catch {
+      // القايمة مش ضرورية: لو مقدرناش نقراها بنحاول رفع كل نسخة،
+      // والموجود بيرجع "موجود" وبيتخطى.
+    }
+    return names;
+  }
+
+  async function run() {
+    setRunning(true);
+    stopRef.current = false;
+    setResult("");
+    setError("");
+    setCurrent("");
+    const tally: Counts = { ...empty };
+    setCounts(tally);
+
+    try {
+      const [products, groups] = await Promise.all([
+        supabase.from("products").select("image_url"),
+        supabase.from("product_groups").select("image_url"),
+      ]);
+
+      if (products.error) throw products.error;
+
+      const urls = Array.from(
+        new Set(
+          [...(products.data ?? []), ...(groups.data ?? [])]
+            .map((row) => (row as { image_url: string | null }).image_url)
+            .filter((url): url is string => !!url)
+        )
+      );
+
+      const targets = urls
+        .map((url) => ({ url, path: storagePath(url) }))
+        .filter((t): t is { url: string; path: string } => !!t.path);
+
+      tally.total = targets.length;
+      setCounts({ ...tally });
+
+      if (!targets.length) {
+        setResult("مفيش صور منتجات محتاجة ضغط.");
+        return;
+      }
+
+      const have = await existingCopies();
+      const bucket = supabase.storage.from(brand.imageBucket);
+
+      for (const target of targets) {
+        if (stopRef.current) {
+          setResult("اتوقف. اللي خلص محفوظ، وتقدر تكمل في أي وقت.");
+          return;
+        }
+
+        setCurrent(target.path);
+
+        try {
+          const res = await fetch(target.url, { cache: "no-store" });
+          if (!res.ok) {
+            tally.failed++;
+            setCounts({ ...tally });
+            continue;
+          }
+
+          const source = await res.blob();
+          tally.before += source.size;
+
+          if (source.size < MIN_KB * 1024) {
+            tally.skipped++;
+            setCounts({ ...tally });
+            continue;
+          }
+
+          const bitmap = await createImageBitmap(source);
+          const originalIsWebp = source.type === "image/webp";
+          const heroFits = originalIsWebp && bitmap.width <= 1200;
+
+          const heroName = variantName(target.path, 1200);
+          const cardName = variantName(target.path, 600);
+
+          let made = 0;
+          let wrote = 0;
+          let permissionStopped = false;
+
+          for (const [width, quality, name] of [
+            [1200, 0.82, heroName],
+            [600, 0.78, cardName],
+          ] as const) {
+            if (width === 1200 && heroFits) continue;
+            if (have.has(name)) continue;
+
+            const blob = await drawToBlob(bitmap, width, quality);
+            if (!blob) continue;
+
+            const { error: uploadError } = await bucket.upload(name, blob, {
+              upsert: false,
+              contentType: "image/webp",
+            });
+
+            if (uploadError) {
+              const status = (uploadError as { statusCode?: string }).statusCode;
+              if (isExists(uploadError.message, status)) {
+                have.add(name);
+                continue;
+              }
+              if (isDenied(uploadError.message, status)) {
+                permissionStopped = true;
+                break;
+              }
+              throw new Error(uploadError.message);
+            }
+
+            have.add(name);
+            made += blob.size;
+            wrote++;
+          }
+
+          bitmap.close();
+
+          if (permissionStopped) {
+            tally.after += made;
+            setCounts({ ...tally });
+            setError(
+              `الجلسة دي مش مسموح لها تكتب في bucket "${brand.imageBucket}". ` +
+                "ادخل بحساب صاحب المتجر (owner) وكرر المحاولة. " +
+                "مفيش حاجة اتغيرت في الصور الأصلية."
+            );
+            setResult(
+              `اتوقف عند ${tally.done} صورة من ${tally.total}. اللي اتعمل قبل كده محفوظ.`
+            );
+            return;
+          }
+
+          tally.after += made;
+          if (wrote) tally.done++;
+          else tally.skipped++;
+          setCounts({ ...tally });
+        } catch {
+          tally.failed++;
+          setCounts({ ...tally });
+        }
+
+        // نسيب المتصفح يتنفس بين كل صورة والتانية
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+
+      const saved = Math.max(0, tally.before - tally.after);
+      const percent = tally.before ? Math.round((saved / tally.before) * 100) : 0;
+      setResult(
+        `خلص: ${tally.done} صورة اتعملت، ${tally.skipped} متخطية، ${tally.failed} فشل. ` +
+          `الأصول ${mb(tally.before)} ← النسخ ${mb(tally.after)} (وفّرت ${mb(saved)}، ${percent}%). ` +
+          "الأصول زي ما هي."
+      );
+    } catch (e) {
+      setError(
+        `مش عارف أقرا صور المنتجات من القاعدة: ${
+          e instanceof Error ? e.message : String(e)
+        }`
+      );
+    } finally {
+      setCurrent("");
+      setRunning(false);
+    }
+  }
+
+  return (
+    <section className="rounded-2xl bg-white p-4 shadow-sm dark:bg-gray-900">
+      <h2 className="mb-1 text-sm font-bold text-gray-900 dark:text-gray-100">ضغط الصور القديمة</h2>
+      <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+        بيعمل نسختين WebP لكل صورة منتج قديمة: واحدة 1200px لصفحة المنتج وواحدة
+        600px للكارت. الأصل ما بيتلمسش، واللي خلص بيتخطى لو شغّلته تاني.
+      </p>
+
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={run}
+          disabled={running}
+          className="rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+        >
+          {running ? "بيشتغل..." : "اضغط الصور القديمة"}
+        </button>
+
+        {running && (
+          <button
+            type="button"
+            onClick={() => {
+              stopRef.current = true;
+            }}
+            className="rounded-xl bg-gray-100 px-4 py-2.5 text-sm font-bold text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+          >
+            وقف
+          </button>
+        )}
+
+        {(running || counts.total > 0) && (
+          <span className="text-xs text-gray-600 dark:text-gray-400">
+            {counts.done + counts.skipped + counts.failed} / {counts.total}
+            {" · "}اتعمل {counts.done}
+            {" · "}متخطي {counts.skipped}
+            {counts.failed > 0 && ` · فشل ${counts.failed}`}
+            {counts.after > 0 && ` · ${mb(counts.after)}`}
+          </span>
+        )}
+      </div>
+
+      {running && current && (
+        <p className="mt-2 truncate text-xs text-gray-400">{current}</p>
+      )}
+
+      {result && (
+        <p className="mt-3 rounded-xl bg-gray-100 p-3 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-200">
+          {result}
+        </p>
+      )}
+
+      {error && (
+        <p className="mt-3 rounded-xl bg-red-50 p-3 text-xs text-red-600">
+          {error}
+        </p>
+      )}
+
+      <p className="mt-3 text-[11px] text-gray-400">
+        التشغيل التلقائي (اختياري، من غير ما تفتح الصفحة): GitHub → Actions →
+        Image variants، بعد إضافة المفتاح في Secrets.
+      </p>
+    </section>
+  );
+}
