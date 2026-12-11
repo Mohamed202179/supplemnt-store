@@ -2,6 +2,9 @@
 # بيشتغل لوحده: على كل دفع للـmain، وكل يوم، وأي وقت من زرار Run workflow.
 # الأصول ما بتتلمسش، ولو اشتغل مرتين بيتخطى اللي خلص.
 #
+# للتراجع من غير أي تثبيت على جهازك: Actions → Image variants → Run workflow،
+# علّم undo → Run. بيشيل النسخ بس والأصول بتفضل في مكانها.
+#
 # الإعداد مرة واحدة لكل مستودع: Settings → Secrets and variables → Actions →
 # New repository secret، الاسم SUPABASE_SERVICE_KEYS، والقيمة مفتاح service_role
 # من Supabase (Project Settings → API). أكتر من مشروع = مفتاح في كل سطر.
@@ -15,6 +18,11 @@ on:
   schedule:
     - cron: "23 2 * * *"
   workflow_dispatch:
+    inputs:
+      undo:
+        description: "امسح النسخ (الأصول بتفضل زي ما هي) بدل ما تعمل نسخ"
+        type: boolean
+        default: false
 
 concurrency:
   group: image-variants
@@ -46,4 +54,4 @@ jobs:
             echo "::notice::SUPABASE_SERVICE_KEYS is not set in this repository, skipping."
             exit 0
           fi
-          node scripts/reencode-images.mjs
+          node scripts/reencode-images.mjs ${{ inputs.undo && '--undo' || '' }}
