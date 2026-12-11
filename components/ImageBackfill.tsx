@@ -57,21 +57,65 @@ function drawToBlob(
   });
 }
 
-// مش كل المتصفحات بتعمل WebP. اللي مش بيعرف (زي سفاري على الآيفون) بيرجّع PNG
-// من غير ما يقول، وحجمه أكبر من الأصل. فبنسأل المتصفح الأول: لو بيعرف WebP
-// بنكتب .webp، ولو مش بيعرف بنكتب .jpg (أكبر شوية من WebP وأصغر بكتير من الأصل).
+// مش بنثق في اللي المتصفح بيقول عليه. بنقرا أول بايتات الملف ونعرف الصيغة
+// الحقيقية بنفسنا: JPEG بتبدأ FF D8 FF، PNG بتبدأ 89 50 4E 47،
+// وWebP بتبدأ RIFF و بعدها WEBP. سفاري بيرجّع PNG أو نوع غلط لما بنطلب WebP،
+// فالتسمية والرفع بيتم على حسب البايتات مش على حسب الطلب.
+type Sniffed = "webp" | "jpg" | "png" | "unknown";
+
+async function sniff(blob: Blob): Promise<Sniffed> {
+  try {
+    const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
+    if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return "jpg";
+    if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) return "png";
+    if (
+      head[0] === 0x52 && head[1] === 0x49 && head[2] === 0x46 && head[3] === 0x46 &&
+      head[8] === 0x57 && head[9] === 0x45 && head[10] === 0x42 && head[11] === 0x50
+    ) {
+      return "webp";
+    }
+    return "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+// نفس القراءة بس على مربع صغير، عشان نقول له في الصفحة إذا كان المتصفح
+// بيعمل WebP ولا لأ. القرار النهائي دايمًا من بايتات النسخة نفسها.
 async function canEncodeWebp(): Promise<boolean> {
   try {
     const canvas = document.createElement("canvas");
-    canvas.width = 4;
-    canvas.height = 4;
+    canvas.width = 8;
+    canvas.height = 8;
     const blob = await new Promise<Blob | null>((resolve) => {
       canvas.toBlob(resolve, "image/webp", 0.8);
     });
-    return !!blob && blob.type === "image/webp";
+    return !!blob && (await sniff(blob)) === "webp";
   } catch {
     return false;
   }
+}
+
+// بنجرب WebP الأول (أصغر). لو اللي رجع مش WebP حقيقي، بنجرب JPEG وبنقرا
+// البايتات تاني. اللي بيتقبل: webp أو jpg بس. PNG بيترفض.
+async function encodeCopy(
+  bitmap: ImageBitmap,
+  width: number
+): Promise<{ blob: Blob; format: "webp" | "jpg" } | { failed: Sniffed }> {
+  const webp = await drawToBlob(bitmap, width, width === 1200 ? 0.82 : 0.78, "image/webp");
+  if (webp) {
+    const kind = await sniff(webp);
+    if (kind === "webp" || kind === "jpg") return { blob: webp, format: kind };
+  }
+
+  const jpeg = await drawToBlob(bitmap, width, width === 1200 ? 0.82 : 0.8, "image/jpeg");
+  if (jpeg) {
+    const kind = await sniff(jpeg);
+    if (kind === "jpg" || kind === "webp") return { blob: jpeg, format: kind };
+    return { failed: kind };
+  }
+
+  return { failed: "unknown" };
 }
 
 const isExists = (message: string, status?: string) =>
@@ -128,13 +172,7 @@ export default function ImageBackfill() {
     setCounts(tally);
 
     try {
-      const canWebp = webpOk === null ? await canEncodeWebp() : webpOk;
-      if (webpOk === null) setWebpOk(canWebp);
-      const format: VariantFormat = canWebp ? "webp" : "jpg";
-      const quality: Record<number, number> = canWebp
-        ? { 1200: 0.82, 600: 0.78 }
-        : { 1200: 0.82, 600: 0.8 };
-      const mime = `image/${format}`;
+      const formatsUsed = new Set<string>();
 
       const [products, groups] = await Promise.all([
         supabase.from("products").select("image_url"),
@@ -202,21 +240,20 @@ export default function ImageBackfill() {
           for (const width of [1200, 600] as const) {
             if (width === 1200 && heroFits) continue;
 
-            const name = variantName(target.path, width, format);
-            if (have.has(name)) continue;
+            const encoded = await encodeCopy(bitmap, width);
 
-            const blob = await drawToBlob(bitmap, width, quality[width], mime);
-
-            // المتصفح رجّع صيغة تانية غير اللي طلبناها: منكتبهاش.
-            if (!blob || blob.type !== mime) {
+            if ("failed" in encoded) {
               bitmap.close();
               setError(
-                "المتصفح رجّع صورة بصيغة مختلفة عن المطلوب، فمش هنكتب نسخ غلط. " +
+                `المتصفح بيرجّع صورة بصيغة غير مدعومة (${encoded.failed})، فمش هنكتب نسخ غلط. ` +
                   "مفيش حاجة اتغيرت في الصور الأصلية."
               );
               setResult(`اتوقف عند ${tally.done} صورة من ${tally.total}.`);
               return;
             }
+
+            const { blob, format } = encoded;
+            const name = variantName(target.path, width, format);
 
             // النسخة مش أصغر من الأصل؟ مش بنكتبها.
             if (blob.size >= source.size) {
@@ -225,7 +262,7 @@ export default function ImageBackfill() {
 
             const { error: uploadError } = await bucket.upload(name, blob, {
               upsert: overwrite,
-              contentType: mime,
+              contentType: `image/${format}`,
               cacheControl: "3600",
             });
 
@@ -242,17 +279,16 @@ export default function ImageBackfill() {
               throw new Error(uploadError.message);
             }
 
+            formatsUsed.add(format);
             have.add(name);
             made += blob.size;
             wrote++;
 
-            // لو بنكتب JPEG، بنشيل نسخة WebP القديمة (اللي المتصفح اللي مش
-            // بيعمل WebP كتبها PNG بالغلط) عشان الموقع ما يفضلهاش ياخدها.
-            if (format === "jpg") {
-              const stale = variantName(target.path, width, "webp");
-              await bucket.remove([stale]);
-              have.delete(stale);
-            }
+            // بنسيب نسخة واحدة لكل مقاس: لو كتبنا jpg بنشيل webp القديمة
+            // (اللي سفاري كتبها PNG بالغلط)، والعكس.
+            const other = variantName(target.path, width, format === "webp" ? "jpg" : "webp");
+            await bucket.remove([other]);
+            have.delete(other);
           }
 
           bitmap.close();
@@ -288,6 +324,7 @@ export default function ImageBackfill() {
       setResult(
         `خلص: ${tally.done} صورة اتعملت، ${tally.skipped} متخطية، ${tally.failed} فشل. ` +
           `الأصول ${mb(tally.before)} ← النسخ ${mb(tally.after)} (وفّرت ${mb(saved)}، ${percent}%). ` +
+          `الصيغة: ${formatsUsed.size ? Array.from(formatsUsed).join(", ") : "مفيش"}. ` +
           "الأصول زي ما هي."
       );
     } catch (e) {
@@ -314,6 +351,7 @@ export default function ImageBackfill() {
         <p className="mb-3 rounded-xl bg-gray-100 p-3 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300">
           المتصفح ده مش بيعمل صور WebP، فالنسخ هتتعمل JPEG. النتيجة أصغر من الأصل
           بكتير، ولو حبيت WebP بالظبط افتح الصفحة من Chrome أو Edge.
+          الصيغة النهائية بتتحدد من الصورة نفسها وبتظهر في سطر النتيجة.
         </p>
       )}
 
