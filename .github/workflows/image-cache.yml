@@ -1,0 +1,69 @@
+# كاش 30 يوم لصور التخزين: بيعيد كتابة metadata كل صورة في البكتس بتاعة البراند
+# عن طريق Storage API، عشان الهيدر اللي بيتقدّم يبقى max-age=2592000 بدل ساعة.
+# (الـSQL بيعدّل عمود في الداتابيز، والهيدر بيتقرا من metadata الملف نفسه في التخزين،
+#  فالتعديل لازم يعدّي من الـAPI. عشان كده الـworkflow ده.)
+#
+# مش بيمسح ولا بيعيد تسمية ولا بيغيّر البايتات: نسخة في مكانها بنفس الاسم،
+# وأول ملف بيتعمل لوحده ونتأكد من هيدره قبل أي ملف تاني. لو أول ملف ما رجعش
+# max-age=2592000 الـrun بيفشل وبيقف.
+#
+# الإعداد: نفس السر اللي الـworkflow التاني بيستخدمه —
+# Settings → Secrets and variables → Actions → New repository secret
+# الاسم SUPABASE_SERVICE_KEYS والقيمة مفتاح service_role (مشروع في كل سطر).
+# الـURL بيتعرف لوحده من الـref اللي جوه المفتاح، فمفيش سر تاني.
+#
+# التشغيل: Actions → Image cache → Run workflow → اختار البراند → Run.
+
+name: Image cache
+
+on:
+  workflow_dispatch:
+    inputs:
+      brand:
+        description: "البراند (أو التلاتة)"
+        type: choice
+        required: true
+        default: all
+        options:
+          - all
+          - daily-dose
+          - bfit
+          - mr-supplement
+      dry_run:
+        description: "عرض بس من غير أي تعديل"
+        type: boolean
+        default: false
+
+concurrency:
+  group: image-cache
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Rewrite the cache metadata
+        env:
+          SUPABASE_SERVICE_KEYS: ${{ secrets.SUPABASE_SERVICE_KEYS }}
+          BRAND: ${{ inputs.brand }}
+          DRY: ${{ inputs.dry_run }}
+        run: |
+          if [ -z "$SUPABASE_SERVICE_KEYS" ]; then
+            echo "::notice::SUPABASE_SERVICE_KEYS is not set in this repository, skipping."
+            exit 0
+          fi
+          if [ "$DRY" = "true" ]; then
+            node scripts/cache-control-images.mjs --brand "$BRAND" --dry-run
+          else
+            node scripts/cache-control-images.mjs --brand "$BRAND"
+          fi
