@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 import { brand } from "@/lib/brand";
 import PageHeader from "@/components/PageHeader";
-import ImageBackfill from "@/components/ImageBackfill";
 import { useLanguage } from "@/components/LanguageProvider";
 import { useRole } from "@/components/RoleProvider";
 import { useTheme } from "@/components/ThemeProvider";
@@ -188,8 +187,6 @@ export default function SettingsPage() {
           )}
         </div>
         )}
-
-        {isOwner && <ImageBackfill />}
 
         <div className="rounded-2xl bg-white p-4 shadow-sm dark:bg-gray-900">
           <h2 className="mb-1 text-sm font-bold text-gray-900 dark:text-gray-100">{t("settings_theme_section")}</h2>
