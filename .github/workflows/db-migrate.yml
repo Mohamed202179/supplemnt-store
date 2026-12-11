@@ -98,6 +98,8 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: تأكد إن السر موجود
+        # في الـdry-run مش محتاجين أي سر: بنعرض الملفات بس
+        if: ${{ inputs.dry_run != true }}
         run: |
           if [ -z "${DB_URL:-}" ]; then
             echo "::error::السر ${{ matrix.db_secret }} مش موجود في المستودع. ضيفه من Settings → Secrets and variables → Actions."
