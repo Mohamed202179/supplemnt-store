@@ -1,8 +1,7 @@
 // ============================================================
 // قواعد أسماء نسخ الصور وقرار "النسخة دي قديمة وغلط؟"
 //
-// نفس القواعد دي مستخدمة في زرار ضغط الصور القديمة (components/ImageBackfill.tsx).
-// اتشالت هنا عشان تبقى قابلة للاختبار لوحدها من غير متصفح:
+// ملف مستقل عن الواجهة عشان يبقى قابل للاختبار لوحده من غير متصفح:
 //   node --test lib/imageVariants.test.mts
 //
 // الأصل ما بيتلمسش. النسخة بتتسمى جنبه في نفس الـbucket:
@@ -38,4 +37,28 @@ export function isStaleCopy(info: CopyInfo, sourceSize: number): boolean {
   if (/png/i.test(info.mime ?? "")) return true;
   if (typeof info.size !== "number" || info.size <= 0) return false;
   return info.size >= sourceSize;
+}
+
+/**
+ * الصيغة الحقيقية للملف من أول بايتاته، مش من اللي المتصفح بيقوله.
+ *
+ * سفاري بيرجّع PNG (أو نوع غلط) لما بنطلب منه WebP من الـcanvas،
+ * فلو اعتمدنا على blob.type هنسمّي الملف غلط ونرفع صورة أثقل.
+ * القراءة دي هي الفيصل: JPEG بتبدأ FF D8 FF، PNG بتبدأ 89 50 4E 47،
+ * وWebP بتبدأ RIFF وبعدها WEBP.
+ */
+export type SniffedFormat = VariantFormat | "png" | "unknown";
+
+export function sniffImageFormat(head: Uint8Array): SniffedFormat {
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return "jpg";
+  if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) {
+    return "png";
+  }
+  if (
+    head[0] === 0x52 && head[1] === 0x49 && head[2] === 0x46 && head[3] === 0x46 &&
+    head[8] === 0x57 && head[9] === 0x45 && head[10] === 0x42 && head[11] === 0x50
+  ) {
+    return "webp";
+  }
+  return "unknown";
 }
