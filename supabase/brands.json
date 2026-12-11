@@ -1,0 +1,26 @@
+{
+  "_comment": "براند واحد = سطر واحد هنا. schema = اسم الـschema في مشروعه، has_storefront = عنده جدول الموقع (web_orders / storefront_prices) ولا لأ، db_secret = اسم السر في GitHub اللي فيه connection string بتاع مشروعه.",
+  "brands": [
+    {
+      "key": "daily_dose",
+      "name": "Daily Dose",
+      "schema": "daily_dose",
+      "has_storefront": true,
+      "db_secret": "DB_URL_DAILY_DOSE"
+    },
+    {
+      "key": "bfit",
+      "name": "B-fit",
+      "schema": "bfit",
+      "has_storefront": false,
+      "db_secret": "DB_URL_BFIT"
+    },
+    {
+      "key": "mr_supplement",
+      "name": "Mr Supplement",
+      "schema": "mr_supplement",
+      "has_storefront": false,
+      "db_secret": "DB_URL_MR_SUPPLEMENT"
+    }
+  ]
+}

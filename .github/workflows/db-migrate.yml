@@ -1,0 +1,128 @@
+# ملفات قاعدة البيانات (migrations) على كل البراندات.
+#
+# بيشتغل من زرار: Actions → DB migrations → Run workflow.
+#   brand:    اسم البراند من supabase/brands.json، أو all
+#   dry_run:  علّمها عشان تشوف اللي هيتنفّذ من غير ما يلمس أي داتابيز
+#
+# إضافة براند جديد = سطر في supabase/brands.json + سر فيه connection string بتاع
+# مشروعه. بعد كده كل ملف جديد في supabase/migrations بيمشي عليه لوحده.
+#
+# الإعداد مرة واحدة لكل براند: Settings → Secrets and variables → Actions →
+# New repository secret. الاسم زي ما هو مكتوب في brands.json (db_secret)، والقيمة
+# connection string من Supabase (Project Settings → Database → Connection string →
+# URI). استخدم Session mode أو الاتصال المباشر (بورت 5432)، مش Transaction mode،
+# لأن الملفات بتفتح transaction واحدة وبتحتاج جلسة عادية.
+#
+# الملفات بتشتغل بالترتيب، كل ملف في transaction واحدة، واللي خلص بيتسجل في
+# <schema>.schema_migrations فمش بيتنفّذ تاني. أي فشل بيلوّن البراند ده أحمر.
+
+name: DB migrations
+
+on:
+  workflow_dispatch:
+    inputs:
+      brand:
+        description: "brand key من supabase/brands.json، أو all"
+        required: true
+        default: all
+      dry_run:
+        description: "اعرض بس من غير ما تلمس الداتابيز"
+        type: boolean
+        default: false
+
+concurrency:
+  group: db-migrate
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: اقرأ البراندات
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: اقرأ supabase/brands.json
+        id: plan
+        env:
+          WANT: ${{ inputs.brand }}
+        run: |
+          set -euo pipefail
+          if ! jq -e '.brands | type == "array" and length > 0' supabase/brands.json > /dev/null; then
+            echo "::error file=supabase/brands.json::الملف لازم يكون فيه brands: [] وفيه براند واحد على الأقل"
+            exit 1
+          fi
+          # كل براند لازم يكون كامل، وإلا بنفشل بدل ما نتخطاه بهدوء
+          bad=$(jq -r '.brands[] | select((.key|type)!="string" or (.schema|type)!="string" or (.db_secret|type)!="string" or (.has_storefront|type)!="boolean") | .key // "?"' supabase/brands.json)
+          if [ -n "$bad" ]; then
+            echo "::error file=supabase/brands.json::براند ناقص key أو schema أو db_secret أو has_storefront: $bad"
+            exit 1
+          fi
+          matrix=$(jq -c --arg want "$WANT" \
+            '[.brands[] | select($want == "all" or .key == $want) | {key, schema, has_storefront, db_secret}]' \
+            supabase/brands.json)
+          count=$(printf '%s' "$matrix" | jq 'length')
+          if [ "$count" -eq 0 ]; then
+            echo "::error::مفيش براند بالاسم \"$WANT\". الموجود: $(jq -r '[.brands[].key] | join(", ")' supabase/brands.json)"
+            exit 1
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          {
+            echo "## هيتنفّذ على $count براند"
+            echo ""
+            jq -r '.brands[] | "- **\(.key)** · schema: `\(.schema)` · متجر: \(.has_storefront) · السر: `\(.db_secret)`"' supabase/brands.json
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  migrate:
+    name: ${{ matrix.key }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include: ${{ fromJson(needs.plan.outputs.matrix) }}
+    env:
+      # السر بيتقرأ بالاسم اللي في brands.json — مفيش أي رابط مكتوب في الريبو
+      DB_URL: ${{ secrets[matrix.db_secret] }}
+      BRAND_KEY: ${{ matrix.key }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: تأكد إن السر موجود
+        run: |
+          if [ -z "${DB_URL:-}" ]; then
+            echo "::error::السر ${{ matrix.db_secret }} مش موجود في المستودع. ضيفه من Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+
+      - name: نصّب psql
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client > /dev/null
+
+      - name: شغّل الملفات
+        run: |
+          set -uo pipefail
+          if [ "${DRY_RUN:-false}" = "true" ]; then
+            bash scripts/db-migrate.sh "$BRAND_KEY" --dry-run
+          else
+            bash scripts/db-migrate.sh "$BRAND_KEY"
+          fi
+
+      - name: نتيجة البراند
+        if: always()
+        run: |
+          if [ "${{ job.status }}" = "success" ]; then
+            echo "### ✅ ${{ matrix.key }}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### ❌ ${{ matrix.key }} — فشل، شوف اللوج فوق" >> "$GITHUB_STEP_SUMMARY"
+          fi
