@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
-import { SALE_COLS, SALE_ITEM_COLS, SALE_RETURN_COLS, SALE_RETURN_ITEM_COLS } from "@/lib/cols";
+import { SALE_COLS, SALE_ITEM_COLS, SALE_ITEM_COLS_NO_BUNDLE, SALE_RETURN_COLS, SALE_RETURN_ITEM_COLS } from "@/lib/cols";
 import { brand } from "@/lib/brand";
 import { ops, opError } from "@/lib/ops";
 import {
@@ -27,6 +27,7 @@ import { renderInvoiceImage, InvoiceImageData } from "@/lib/invoiceImage";
 import {
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Clock,
   FileText,
@@ -80,6 +81,8 @@ export default function SaleDetailPage({ params }: { params: { id: string } }) {
   const imageRef = useRef<File | null>(null); // الصورة المجهّزة مسبقًا للمشاركة
   const [imageState, setImageState] = useState<"preparing" | "ready" | "failed">("preparing");
   const [imageErr, setImageErr] = useState("");
+  // الباندلات المفتوحة في قايمة المنتجات (كل باندل بيتفتح لوحده).
+  const [openBundles, setOpenBundles] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     load();
@@ -104,10 +107,17 @@ export default function SaleDetailPage({ params }: { params: { id: string } }) {
 
   async function load() {
     setLoading(true);
-    const [{ data: s }, { data: it }] = await Promise.all([
+    const [{ data: s }, first] = await Promise.all([
       (supabase as any).from("sales").select(SALE_COLS).eq("id", params.id).single(),
       (supabase as any).from("sale_items").select(SALE_ITEM_COLS).eq("sale_id", params.id),
     ]);
+    // قاعدة البراند اللي لسه ما اشتغلتش عليها أعمدة الباندل: بنقرا الأعمدة القديمة
+    // والفاتورة بتفتح عادي، بس من غير تجميع الباندل.
+    let it = first?.data as unknown[] | null;
+    if (first?.error) {
+      const fb = await (supabase as any).from("sale_items").select(SALE_ITEM_COLS_NO_BUNDLE).eq("sale_id", params.id);
+      it = (fb?.data ?? []) as unknown[];
+    }
     setSale((s as unknown as Sale) ?? null);
     setItems((it ?? []) as unknown as SaleItem[]);
 
@@ -495,6 +505,39 @@ export default function SaleDetailPage({ params }: { params: { id: string } }) {
   const remaining = remainingAfter;
   const pv = previewReturn();
 
+  // سطور الفاتورة للعرض: كل مكوّن جوه باندل بيتجمّع في سطر واحد باسم الباندل وبالفلوس
+  // اللي اتدفعت فعلًا (sum bundle_paid). المنتجات العادية بتفضل سطر لكل واحد.
+  // الأصناف نفسها بتفضل في القاعدة سطر لكل منتج، فالمخزون والمرتجع زي ما هما.
+  type SaleLine =
+    | { kind: "item"; key: string; item: SaleItem }
+    | { kind: "bundle"; key: string; name: string; qty: number; paid: number; items: SaleItem[] };
+  const saleLines: SaleLine[] = [];
+  {
+    const bundleAt = new Map<string, Extract<SaleLine, { kind: "bundle" }>>();
+    for (const it of items) {
+      if (it.bundle_id) {
+        let line = bundleAt.get(it.bundle_id);
+        if (!line) {
+          line = {
+            kind: "bundle",
+            key: `b-${it.bundle_id}`,
+            name: it.bundle_name_snapshot || "باندل",
+            qty: Number(it.bundle_qty ?? 0),
+            paid: 0,
+            items: [],
+          };
+          bundleAt.set(it.bundle_id, line);
+          saleLines.push(line);
+        }
+        line.items.push(it);
+        line.paid += Number(it.bundle_paid ?? it.line_total);
+      } else {
+        saleLines.push({ kind: "item", key: `i-${it.id}`, item: it });
+      }
+    }
+  }
+  const toggleBundle = (key: string) => setOpenBundles((prev) => ({ ...prev, [key]: !prev[key] }));
+
   return (
     <div>
       <div className="print:hidden">
@@ -617,31 +660,84 @@ export default function SaleDetailPage({ params }: { params: { id: string } }) {
         <div className="rounded-2xl border border-gray-100 bg-white p-3 shadow-sm dark:border-gray-800 dark:bg-gray-900">
           <p className="mb-1 flex items-center gap-1.5 text-xs font-bold text-gray-900 dark:text-gray-100">
             <Package className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400" />
-            المنتجات ({items.length.toLocaleString("ar-EG")})
+            المنتجات ({saleLines.length.toLocaleString("ar-EG")})
           </p>
           <ul className="divide-y divide-gray-100 dark:divide-gray-800">
-            {items.map((item) => (
-              <li key={item.id} className="flex items-center gap-2.5 py-2 text-sm">
-                {item.product_id && itemImages[item.product_id] ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={itemImages[item.product_id]}
-                    alt=""
-                    loading="lazy"
-                    className="h-11 w-11 shrink-0 rounded-lg border border-gray-100 bg-white object-contain dark:border-gray-700"
-                  />
-                ) : null}
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="min-w-0 truncate text-gray-800 dark:text-gray-200">{item.product_name_snapshot}</span>
-                    <span className="shrink-0 font-bold text-gray-900 dark:text-gray-100">{formatEGP(item.line_total)}</span>
-                  </div>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">
-                    {formatQty(item.quantity)} × {formatEGP(item.unit_price)}
-                  </p>
-                </div>
-              </li>
-            ))}
+            {saleLines.map((line) => {
+              if (line.kind === "item") {
+                const item = line.item;
+                return (
+                  <li key={line.key} className="flex items-center gap-2.5 py-2 text-sm">
+                    {item.product_id && itemImages[item.product_id] ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={itemImages[item.product_id]}
+                        alt=""
+                        loading="lazy"
+                        className="h-11 w-11 shrink-0 rounded-lg border border-gray-100 bg-white object-contain dark:border-gray-700"
+                      />
+                    ) : null}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="min-w-0 truncate text-gray-800 dark:text-gray-200">{item.product_name_snapshot}</span>
+                        <span className="shrink-0 font-bold text-gray-900 dark:text-gray-100">{formatEGP(item.line_total)}</span>
+                      </div>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        {formatQty(item.quantity)} × {formatEGP(item.unit_price)}
+                      </p>
+                    </div>
+                  </li>
+                );
+              }
+
+              // سطر الباندل: اسمه والفلوس اللي اتدفعت، ودوس عليه تشوف اللي جواه.
+              const isOpen = !!openBundles[line.key];
+              return (
+                <li key={line.key} className="py-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleBundle(line.key)}
+                    aria-expanded={isOpen}
+                    className="flex w-full items-center gap-2.5 text-sm"
+                  >
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-700 dark:bg-brand-600/20 dark:text-brand-300">
+                      <Package className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="min-w-0 truncate font-bold text-gray-900 dark:text-gray-100">
+                          <span className="me-1.5 rounded-full bg-brand-100 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 dark:bg-brand-600/20 dark:text-brand-300">باندل</span>
+                          {line.name}
+                        </span>
+                        <span className="shrink-0 font-bold text-gray-900 dark:text-gray-100">{formatEGP(line.paid)}</span>
+                      </div>
+                      <p className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
+                        {formatQty(line.qty)} باندل · جواه {formatQty(line.items.length)}{" "}
+                        {line.items.length === 1 ? "منتج" : line.items.length === 2 ? "منتجين" : "منتجات"}
+                        <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`} />
+                      </p>
+                    </div>
+                  </button>
+                  {isOpen && (
+                    <ul className="ms-4 mt-1 space-y-1 border-s-2 border-brand-100 ps-3 dark:border-brand-600/30">
+                      {line.items.map((part) => (
+                        <li key={part.id} className="flex items-center justify-between gap-2 text-xs">
+                          <span className="min-w-0 truncate text-gray-700 dark:text-gray-300">
+                            {part.product_name_snapshot}
+                            <span className="ms-1 text-gray-400">
+                              × {formatQty(line.qty > 0 ? Number(part.quantity) / line.qty : part.quantity)}
+                            </span>
+                          </span>
+                          <span className="shrink-0 text-gray-600 dark:text-gray-300">
+                            {formatEGP(Number(part.bundle_paid ?? part.line_total))}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </div>
 

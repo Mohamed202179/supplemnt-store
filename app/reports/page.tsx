@@ -45,6 +45,9 @@ function ReportsPageContent() {
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [methodRows, setMethodRows] = useState<Record<string, MethodRow> | null>(null);
+  // الباندلات المتباعة في الفترة (باندلات الموقع بس: sale_items.bundle_id مليان).
+  // null = العمود لسه مش موجود في القاعدة أو القراءة فشلت، فالقسم مايظهرش.
+  const [bundlesSold, setBundlesSold] = useState<{ name: string; qty: number; paid: number }[] | null>(null);
 
   const { startISO, endISO, startDateKey, endDateKey } = useMemo(() => {
     const now = new Date();
@@ -223,6 +226,39 @@ function ReportsPageContent() {
       setMethodRows(null);
     }
 
+    // الباندلات: عدد الباندلات (bundle_qty) والفلوس اللي اتدفعت فيها (bundle_paid).
+    // باندل واحد ممكن يبقى فيه أكتر من منتج، فبنعدّ الـ bundle_qty مرة واحدة لكل باندل،
+    // وبناخد الاسم المتسجّل وقت البيع (تعديل الباندل بعد كده ما بيغيّرش الفاتورة القديمة).
+    try {
+      const { data: bRows, error: bErr } = await (supabase as any)
+        .from("sale_items")
+        .select("bundle_id, bundle_name_snapshot, bundle_qty, bundle_paid, sale_id, sales!inner(status, created_at)")
+        .not("bundle_id", "is", null)
+        .eq("sales.status", "completed")
+        .gte("sales.created_at", startISO)
+        .lte("sales.created_at", endISO);
+      if (bErr) setBundlesSold(null);
+      else {
+        const per = new Map<string, { name: string; qty: number; paid: number }>();
+        const seen = new Set<string>();
+        for (const r of (bRows ?? []) as any[]) {
+          const key = String(r.bundle_id);
+          const cur = per.get(key) ?? { name: r.bundle_name_snapshot || "باندل", qty: 0, paid: 0 };
+          cur.paid += Number(r.bundle_paid ?? 0);
+          // عدد الباندلات بيتكرر في كل مكوّن، فبناخده مرة واحدة لكل (فاتورة، باندل).
+          const once = `${key}|${r.sale_id ?? ""}|${r.bundle_qty}`;
+          if (!seen.has(once)) {
+            cur.qty += Number(r.bundle_qty ?? 0);
+            seen.add(once);
+          }
+          per.set(key, cur);
+        }
+        setBundlesSold(Array.from(per.values()).sort((a, b) => b.qty - a.qty));
+      }
+    } catch {
+      setBundlesSold(null);
+    }
+
     setLoading(false);
   }
 
@@ -297,6 +333,24 @@ function ReportsPageContent() {
                 <Row label="صافي الربح" value={formatEGP(netProfit)} bold tone={netProfit >= 0 ? "default" : "danger"} />
               </div>
             </section>
+
+            {bundlesSold && bundlesSold.length > 0 && (
+              <section className="rounded-2xl bg-white p-4 shadow-sm dark:bg-gray-900">
+                <h2 className="mb-1 text-sm font-bold text-gray-900 dark:text-gray-100">الباندلات</h2>
+                <p className="mb-3 text-[11px] text-gray-400 dark:text-gray-500">
+                  عدد الباندلات اللي اتباعت والمبلغ اللي اتدفع فيها. الأرقام دي قبل المرتجعات.
+                </p>
+                <ul className="divide-y divide-gray-100 dark:divide-gray-800">
+                  {bundlesSold.map((b) => (
+                    <li key={b.name} className="flex items-center justify-between gap-2 py-2 text-sm">
+                      <span className="min-w-0 truncate text-gray-800 dark:text-gray-200">{b.name}</span>
+                      <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">{b.qty.toLocaleString("ar-EG")} باندل</span>
+                      <span className="shrink-0 font-bold text-gray-900 dark:text-gray-100">{formatEGP(b.paid)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
 
             {methodRows && <PaymentMethodsSection rows={methodRows} />}
 

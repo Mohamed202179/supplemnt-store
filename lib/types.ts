@@ -123,6 +123,13 @@ export interface SaleItem {
   unit_cost: number;
   line_total: number;
   created_at: string;
+  // باندل الموقع: لو السطر مكوّن جوه باندل، bundle_id مليان واسم الباندل متسجّل وقت البيع.
+  // bundle_qty = عدد الباندلات اللي السطر ده تابع لها، وbundle_paid = نصيب السطر من المدفوع.
+  // البيع العادي في الكاشير بيسيبهم null.
+  bundle_id?: string | null;
+  bundle_name_snapshot?: string | null;
+  bundle_qty?: number | null;
+  bundle_paid?: number | null;
 }
 
 export interface Purchase {

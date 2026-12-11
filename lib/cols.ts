@@ -14,6 +14,12 @@ export const SALE_COLS = v2
   : "*";
 
 export const SALE_ITEM_COLS = v2
+  ? "id, sale_id, product_id, product_name_snapshot, quantity, unit_price, line_total, created_at, bundle_id, bundle_name_snapshot, bundle_qty, bundle_paid"
+  : "*";
+
+// نفس القايمة من غير أعمدة الباندل: بتستخدم لو قاعدة البراند لسه ما اشتغلتش
+// عليها أعمدة الباندل (provision_store / sql/24). الفاتورة بتفتح عادي من غير وسم الباندل.
+export const SALE_ITEM_COLS_NO_BUNDLE = v2
   ? "id, sale_id, product_id, product_name_snapshot, quantity, unit_price, line_total, created_at"
   : "*";
 

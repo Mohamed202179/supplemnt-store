@@ -138,7 +138,17 @@ begin
     unit_price            numeric(12,2) not null,
     unit_cost             numeric(12,2) not null default 0,
     line_total            numeric(12,2) not null,
-    created_at            timestamptz not null default now()
+    created_at            timestamptz not null default now(),
+    -- باندل الموقع: السطر ده مكوّن جوه باندل. الأعمدة دي بتتكتب من web_place_order بس
+    -- (sql/24_web_bundles_pos.sql في ريبو الموقع)، والبيع العادي في الكاشير بيسيبها فاضية.
+    -- bundle_id من غير foreign key قصدًا: الباندل ممكن يتعدّل أو يتشال بعد كده،
+    -- والفاتورة القديمة لازم تفضل زي ما هي (الاسم متسجّل في bundle_name_snapshot).
+    bundle_id            uuid,
+    bundle_name_snapshot text,
+    bundle_qty           numeric(12,2),
+    -- نصيب السطر من الفلوس اللي اتدفعت فعلًا في الباندل (بعد خصم الباندل).
+    -- unit_price/line_total بيفضلوا سعر القايمة، والخصم بيفضل في sales.discount زي ما هو.
+    bundle_paid          numeric(12,2)
   );
 
   create table if not exists __S__.payments (
@@ -307,6 +317,12 @@ begin
   alter table __S__.stock_movements add constraint stock_movements_type_check
     check (type in ('sale','sale_cancellation','manual_adjustment','purchase','purchase_cancellation','sale_return'));
 
+  -- أعمدة الباندل (اتضافت بعد أول نسخة من القالب، فالبراندات القديمة بتاخدها هنا)
+  alter table __S__.sale_items add column if not exists bundle_id            uuid;
+  alter table __S__.sale_items add column if not exists bundle_name_snapshot text;
+  alter table __S__.sale_items add column if not exists bundle_qty           numeric(12,2);
+  alter table __S__.sale_items add column if not exists bundle_paid          numeric(12,2);
+
   -- ================= INDEXES / TRIGGERS =================
   create index if not exists idx_products_name     on __S__.products using gin (to_tsvector('simple', name));
   create index if not exists idx_products_category on __S__.products(category_id);
@@ -319,6 +335,7 @@ begin
   create index if not exists idx_sales_customer    on __S__.sales(customer_id);
   create index if not exists idx_sale_items_sale   on __S__.sale_items(sale_id);
   create index if not exists idx_sale_items_prod   on __S__.sale_items(product_id);
+  create index if not exists idx_sale_items_bundle on __S__.sale_items(bundle_id);
   create index if not exists idx_payments_customer on __S__.payments(customer_id);
   create index if not exists idx_payments_supplier on __S__.payments(supplier_id);
   create index if not exists idx_stock_mov_product on __S__.stock_movements(product_id);
