@@ -15,51 +15,76 @@ interface Props {
 
 type GroupMode = "none" | "existing" | "new";
 
-async function compressProductImage(file: File): Promise<File> {
-  const supportedTypes = ["image/jpeg", "image/png", "image/webp"];
+const SUPPORTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-  if (!supportedTypes.includes(file.type)) {
-    return file;
+// الصورة الرئيسية (1200px) هي اللي بتتحفظ في القاعدة. جنبها نسختين WebP بنفس
+// الاسم، والموقع بيشتق اسمهم من لينك الأصل (lib/images.ts في المستودع التاني):
+//   <الاسم>-w1200.webp   صفحة المنتج
+//   <الاسم>-w600.webp    الكارت في القوايم
+// الأصل ما بيتلمسش، ولو نسخة مش موجودة الموقع بيرجع للصورة الرئيسية.
+type ProductImageSet = {
+  main: File;
+  hero: Blob | null;
+  card: Blob | null;
+};
+
+function drawToBlob(
+  bitmap: ImageBitmap,
+  maxDimension: number,
+  quality: number
+): Promise<Blob | null> {
+  const scale = Math.min(
+    1,
+    maxDimension / Math.max(bitmap.width, bitmap.height)
+  );
+
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+
+  const context = canvas.getContext("2d");
+
+  if (!context) return Promise.resolve(null);
+
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+  return new Promise((resolve) => {
+    canvas.toBlob(resolve, "image/webp", quality);
+  });
+}
+
+async function buildProductImages(file: File): Promise<ProductImageSet> {
+  if (!SUPPORTED_IMAGE_TYPES.includes(file.type)) {
+    return { main: file, hero: null, card: null };
   }
 
   try {
     const bitmap = await createImageBitmap(file);
-    const maxDimension = 1600;
-    const scale = Math.min(
-      1,
-      maxDimension / Math.max(bitmap.width, bitmap.height)
-    );
-
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-
-    const context = canvas.getContext("2d");
-
-    if (!context) {
-      bitmap.close();
-      return file;
-    }
-
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const mainBlob = await drawToBlob(bitmap, 1200, 0.85);
+    const heroBlob = await drawToBlob(bitmap, 1200, 0.82);
+    const cardBlob = await drawToBlob(bitmap, 600, 0.78);
     bitmap.close();
 
-    const blob = await new Promise<Blob | null>((resolve) => {
-      canvas.toBlob(resolve, "image/webp", 0.82);
-    });
-
-    if (!blob || blob.type !== "image/webp" || blob.size >= file.size) {
-      return file;
+    if (!mainBlob || mainBlob.type !== "image/webp") {
+      return { main: file, hero: null, card: null };
     }
 
     const baseName = file.name.replace(/\.[^.]+$/, "") || "product-image";
+    const main =
+      mainBlob.size < file.size
+        ? new File([mainBlob], `${baseName}.webp`, {
+            type: "image/webp",
+            lastModified: Date.now(),
+          })
+        : file;
 
-    return new File([blob], `${baseName}.webp`, {
-      type: "image/webp",
-      lastModified: Date.now(),
-    });
+    return {
+      main,
+      hero: heroBlob && heroBlob.type === "image/webp" ? heroBlob : null,
+      card: cardBlob && cardBlob.type === "image/webp" ? cardBlob : null,
+    };
   } catch {
-    return file;
+    return { main: file, hero: null, card: null };
   }
 }
 
@@ -182,25 +207,40 @@ export default function ProductForm({ initial, presetGroupId }: Props) {
     setUploadingImage(true);
 
     try {
-      const optimizedFile = await compressProductImage(imageFile);
+      const { main, hero, card } = await buildProductImages(imageFile);
       const originalExt =
         imageFile.name.split(".").pop()?.toLowerCase() || "jpg";
-      const ext =
-        optimizedFile.type === "image/webp" ? "webp" : originalExt;
+      const ext = main.type === "image/webp" ? "webp" : originalExt;
 
       const path = `${Date.now()}-${Math.random()
         .toString(36)
         .slice(2)}.${ext}`;
+      const base = path.replace(/\.[^.]+$/, "");
+      const bucket = supabase.storage.from(brand.imageBucket);
 
-      const { error: uploadErr } = await supabase.storage
-        .from(brand.imageBucket)
-        .upload(path, optimizedFile, {
-          upsert: false,
-          contentType: optimizedFile.type || imageFile.type,
-        });
+      const { error: uploadErr } = await bucket.upload(path, main, {
+        upsert: false,
+        contentType: main.type || imageFile.type,
+      });
 
       if (uploadErr) {
         return { url: null, failed: true };
+      }
+
+      // النسخ بتترفع بعد الأصل. لو واحدة فيهم فشلت، الصورة الرئيسية موجودة
+      // والموقع بيعرضها زي ما هو.
+      if (hero) {
+        await bucket.upload(`${base}-w1200.webp`, hero, {
+          upsert: true,
+          contentType: "image/webp",
+        });
+      }
+
+      if (card) {
+        await bucket.upload(`${base}-w600.webp`, card, {
+          upsert: true,
+          contentType: "image/webp",
+        });
       }
 
       const { data } = supabase.storage
