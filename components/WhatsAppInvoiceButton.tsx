@@ -1,10 +1,14 @@
 "use client";
 
-// زرار "إرسال الفاتورة على واتساب" في صفحة الفاتورة.
-// لينك wa.me عادي (مش API): بيفتح واتساب على رقم العميل والرسالة مكتوبة،
-// والكاشير هو اللي بيضغط إرسال من تليفونه.
-// لو مفيش رقم صالح، بنقولها بصراحة بدل ما نفتح لينك مش شغال.
+// زرار إرسال الفاتورة على واتساب.
+// على الموبايل: الفاتورة بتتبعت **كصورة** عن طريق قايمة المشاركة بتاعة الجهاز
+// (واتساب من ضمنها) — نفس صورة الفاتورة اللي بيجهّزها lib/invoiceImage.ts،
+// مفيش رندر تاني.
+// الأجهزة اللي مش بتدعم مشاركة ملفات (غالبًا الكمبيوتر): بيرجع للينك wa.me
+// برسالة مكتوبة، عشان الزرار مايبقاش بيعمل حاجة.
+// مفيش API ولا مفاتيح ولا تكلفة.
 
+import { useEffect, useState } from "react";
 import { waLink } from "@/lib/whatsapp";
 
 function WhatsAppGlyph({ className }: { className?: string }) {
@@ -15,39 +19,74 @@ function WhatsAppGlyph({ className }: { className?: string }) {
   );
 }
 
+const BTN =
+  "flex w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] py-3.5 text-sm font-bold text-white shadow-sm transition active:scale-[0.99] active:bg-[#1da851]";
+
 export default function WhatsAppInvoiceButton({
   phone,
   text,
+  imageState,
+  onShareImage,
 }: {
   phone: string | null | undefined;
   text: string;
+  imageState: "preparing" | "ready" | "failed";
+  onShareImage: () => void;
 }) {
   const href = waLink(phone, text);
+  // هل الجهاز بيعرف يشارك ملفات؟ (الموبايل: أيوه، الكمبيوتر: غالبًا لأ)
+  const [fileShare, setFileShare] = useState(false);
 
-  if (!href) {
+  useEffect(() => {
+    try {
+      const probe = new File([new Uint8Array([0])], "invoice.png", { type: "image/png" });
+      setFileShare(!!(navigator.canShare && navigator.canShare({ files: [probe] })));
+    } catch {
+      setFileShare(false);
+    }
+  }, []);
+
+  // الصورة أولًا: مش محتاجة رقم العميل أصلًا، الكاشير بيختار الشات من واتساب
+  if (fileShare && imageState !== "failed") {
     return (
-      <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 px-3 py-2.5 text-center dark:border-gray-700 dark:bg-gray-900">
-        <p className="text-sm font-bold text-gray-700 dark:text-gray-200">مفيش رقم واتساب للعميل</p>
-        <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
-          {phone ? "الرقم المسجّل مش رقم موبايل صالح" : "الفاتورة دي لعميل نقدي من غير رقم — ضيف رقمه من صفحة العملاء"}
+      <div>
+        <button type="button" onClick={onShareImage} className={BTN}>
+          <WhatsAppGlyph className="h-5 w-5" />
+          إرسال الفاتورة صورة على واتساب
+        </button>
+        <p className="mt-1 text-center text-[11px] text-gray-400 dark:text-gray-500">
+          {imageState === "preparing"
+            ? "جارِ تجهيز صورة الفاتورة…"
+            : "هتفتح قايمة المشاركة — اختار واتساب وابعت"}
+        </p>
+      </div>
+    );
+  }
+
+  // مش بنقدر نبعت صورة هنا: نرجع للرسالة المكتوبة على رقم العميل
+  if (href) {
+    return (
+      <div>
+        <a href={href} target="_blank" rel="noopener noreferrer" className={BTN}>
+          <WhatsAppGlyph className="h-5 w-5" />
+          إرسال الفاتورة على واتساب
+        </a>
+        <p className="mt-1 text-center text-[11px] text-gray-400 dark:text-gray-500">
+          {imageState === "failed"
+            ? "تعذّر تجهيز صورة الفاتورة — هيفتح واتساب برسالة مكتوبة، اضغط إرسال"
+            : "مشاركة الصور مش متاحة على الجهاز ده — هيفتح واتساب برسالة مكتوبة، اضغط إرسال"}
         </p>
       </div>
     );
   }
 
   return (
-    <div>
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] py-3.5 text-sm font-bold text-white shadow-sm transition active:scale-[0.99] active:bg-[#1da851]"
-      >
-        <WhatsAppGlyph className="h-5 w-5" />
-        إرسال الفاتورة على واتساب
-      </a>
-      <p className="mt-1 text-center text-[11px] text-gray-400 dark:text-gray-500">
-        هيفتح واتساب على رقم العميل والرسالة مكتوبة — اضغط إرسال
+    <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 px-3 py-2.5 text-center dark:border-gray-700 dark:bg-gray-900">
+      <p className="text-sm font-bold text-gray-700 dark:text-gray-200">مفيش رقم واتساب للعميل</p>
+      <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+        {imageState === "failed"
+          ? "وتعذّر تجهيز صورة الفاتورة على الجهاز ده — جرّب من الموبايل"
+          : "الفاتورة دي لعميل نقدي من غير رقم، ومشاركة الصور مش متاحة على الجهاز ده"}
       </p>
     </div>
   );

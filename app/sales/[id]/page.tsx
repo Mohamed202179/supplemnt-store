@@ -666,8 +666,13 @@ export default function SaleDetailPage({ params }: { params: { id: string } }) {
           </span>
         </div>
 
-        {/* واتساب: الزرار تحت الإجمالي على طول — أول حاجة الكاشير بيشوفها بعد الفاتورة */}
-        <WhatsAppInvoiceButton phone={customer?.phone ?? null} text={buildWhatsAppText()} />
+        {/* واتساب: الزرار تحت الإجمالي على طول — بينادي نفس shareInvoice بتاعة زرار «مشاركة» */}
+        <WhatsAppInvoiceButton
+          phone={customer?.phone ?? null}
+          text={buildWhatsAppText()}
+          imageState={imageState}
+          onShareImage={() => void shareInvoice()}
+        />
 
         {/* تفاصيل الحساب */}
         <div className="space-y-1.5 rounded-2xl border border-gray-100 bg-white p-3 text-sm shadow-sm dark:border-gray-800 dark:bg-gray-900">
