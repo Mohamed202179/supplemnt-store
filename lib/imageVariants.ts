@@ -62,3 +62,20 @@ export function sniffImageFormat(head: Uint8Array): SniffedFormat {
   }
   return "unknown";
 }
+
+/**
+ * النسخة دي تتكتب؟
+ *
+ * بتتكتب بس لو البايتات بتقول إنها WebP أو JPEG (مش PNG)، وحجمها أصغر
+ * من الأصل. غير كده الأصل هو اللي بيتعرض، ومفيش داعي نرفع صورة أثقل.
+ */
+export function shouldWriteCopy(
+  copySize: number,
+  sourceSize: number,
+  format: SniffedFormat
+): boolean {
+  if (format !== "webp" && format !== "jpg") return false;
+  if (!Number.isFinite(copySize) || !Number.isFinite(sourceSize)) return false;
+  if (copySize <= 0 || sourceSize <= 0) return false;
+  return copySize < sourceSize;
+}
