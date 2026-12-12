@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
 import { uploadImageFile, MAX_IMAGE_BYTES } from "@/lib/uploadImage";
-import { productImages, MAX_PRODUCT_IMAGES } from "@/lib/productImages";
+import { productImages, variantImages, MAX_PRODUCT_IMAGES } from "@/lib/productImages";
 import { isMissingFn } from "@/lib/supabaseErrors";
 import ImageGallery, { type GalleryImage } from "@/components/ImageGallery";
 import { Category, Product, ProductGroup } from "@/lib/types";
@@ -36,6 +36,8 @@ export default function ProductForm({ initial, presetGroupId }: Props) {
     initial?.image_url ?? null
   );
   const [imageFile, setImageFile] = useState<File | null>(null);
+  // صور النوع الواحد (نكهة/حجم): تظهر بس للمنتج اللي جوه مجموعة، ومفتاحها المنتج نفسه.
+  const [vGallery, setVGallery] = useState<GalleryImage[] | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
 
   // صور زيادة للمنتج (جاليري صفحة المنتج على الموقع). المفتاح هو نفسه اللي
@@ -44,6 +46,8 @@ export default function ProductForm({ initial, presetGroupId }: Props) {
   const [gallery, setGallery] = useState<GalleryImage[] | null>([]);
 
   const initialGroupId = initial?.group_id ?? presetGroupId ?? "";
+  // مفتاح صور النوع: المنتج نفسه، وبس لو هو جوه مجموعة (طعم/حجم).
+  const variantKey = initial?.group_id ? initial.id : null;
   const [groupMode, setGroupMode] = useState<GroupMode>(
     initialGroupId ? "existing" : "none"
   );
@@ -105,6 +109,33 @@ export default function ProductForm({ initial, presetGroupId }: Props) {
   async function saveGallery(next: GalleryImage[]) {
     if (!galleryKey) return;
     setGallery(await productImages.save(galleryKey, next));
+  }
+
+  // صور النوع الواحد: بتتحمّل وبتتحفظ بمفتاح المنتج نفسه (مش المجموعة)،
+  // وبنفس دالة شاشة إدارة الموقع، عشان المتجر يعرضها لنفس النوع بس.
+  useEffect(() => {
+    let mounted = true;
+    if (!variantKey) {
+      setVGallery([]);
+      return;
+    }
+    variantImages
+      .all()
+      .then((map) => {
+        if (mounted) setVGallery(map[variantKey] ?? []);
+      })
+      .catch((e) => {
+        if (!mounted) return;
+        setVGallery(isMissingFn(e) ? null : []);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [variantKey]);
+
+  async function saveVGallery(next: GalleryImage[]) {
+    if (!variantKey) return;
+    setVGallery(await variantImages.save(variantKey, next));
   }
 
   useEffect(() => {
@@ -337,11 +368,24 @@ export default function ProductForm({ initial, presetGroupId }: Props) {
         images={gallery}
         onChange={saveGallery}
         max={MAX_PRODUCT_IMAGES}
-        title="صور زيادة (جاليري الموقع)"
-        hint="الصورة اللي فوق هي صورة المنتج في الـ POS والفاتورة. الصور اللي هنا بتظهر في جاليري صفحة المنتج على الموقع، والأساسية هي اللي بتفتح الأول. التغيير بيظهر على الموقع على طول."
+        title="صور المجموعة"
+        hint="دي صور المجموعة كلها: بتظهر لكل الأنواع اللي جواها (كل الأطعمة والأحجام). الصورة اللي فوق هي صورة المنتج في الـ POS والفاتورة، والصور اللي هنا بتظهر في جاليري صفحة المنتج على الموقع لكل نوع ملهوش صور خاصة بيه تحت. التغيير بيظهر على الموقع على طول."
         saveFirstText="احفظ المنتج الأول، وبعد كده ترفع صوره الزيادة هنا."
         missingTableText="جدول صور المنتجات مش موجود في القاعدة. شغّل ملف sql/17_web_product_images.sql مرة واحدة، أو استخدم لينك صورة."
       />
+
+      {variantKey && (
+        <ImageGallery
+          id={variantKey}
+          images={vGallery}
+          onChange={saveVGallery}
+          max={MAX_PRODUCT_IMAGES}
+          title="صور النوع ده"
+          hint="دي صور النوع الواحد بس (الطعم/الحجم اللي بتعدله دلوقتي). لو حطيت صورة هنا، العميل لما يختار النوع ده على الموقع بيشوفها مكان صور المجموعة. لو سبتها فاضية، النوع ده بيفضل على صور المجموعة زي دلوقتي."
+          saveFirstText="احفظ المنتج الأول، وبعد كده ترفع صور النوع ده هنا."
+          missingTableText="جدول صور الأنواع مش موجود في القاعدة. شغّل ملف sql/22_web_variant_images.sql مرة واحدة، أو استخدم لينك صورة."
+        />
+      )}
 
       {isQuickVariant ? (
         <div className="rounded-xl border border-brand-200 dark:border-brand-800 bg-brand-50 dark:bg-brand-500/10 p-3">
