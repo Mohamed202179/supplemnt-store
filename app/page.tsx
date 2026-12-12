@@ -87,8 +87,9 @@ export default function DashboardPage() {
     const sevenDaysAgo = new Date(startOfDay);
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
 
+    // مبيعات النهاردة بتتقرا من نفس استعلام آخر 7 أيام (النهاردة جزء منهم)،
+    // فمفيش طلب زيادة على القاعدة عشان رقم واحد.
     const [
-      { data: todaySalesData },
       { data: products },
       { data: customers },
       { data: recentSales },
@@ -101,11 +102,6 @@ export default function DashboardPage() {
       { data: returnsProfitData },
       { data: returnItemsData },
     ] = await Promise.all([
-      supabase
-        .from("sales")
-        .select("total")
-        .eq("status", "completed")
-        .gte("created_at", startOfDay.toISOString()),
       (supabase as any).from("products").select(PRODUCT_COLS).eq("is_active", true),
       supabase.from("customers").select("current_debt"),
       (supabase as any)
@@ -141,28 +137,34 @@ export default function DashboardPage() {
         .select("profit, created_at")
         .eq("status", "completed")
         .gte("created_at", sevenDaysAgo.toISOString()),
-      // الربح اللي اتلغى بسبب المرتجعات
-      supabase
-        .from("owner_return_costs")
-        .select("profit_reversed, created_at")
-        .eq("sale_status", "completed")
-        .gte("created_at", (startOfMonth < sevenDaysAgo ? startOfMonth : sevenDaysAgo).toISOString()),
-      // الكميات المرتجعة آخر 7 أيام (بتتخصم من الأكثر مبيعًا). لو الجدول مش موجود (legacy) النتيجة فاضية.
-      supabase
-        .from("sale_return_items")
-        .select("product_name_snapshot, quantity, sale_returns!inner(created_at, sales!inner(status))")
-        .eq("sale_returns.sales.status", "completed")
-        .gte("sale_returns.created_at", sevenDaysAgo.toISOString()),
+      // الربح اللي اتلغى بسبب المرتجعات (views المالك مش موجودة في الـ legacy،
+      // فمش بنبعت طلب بيرجع خطأ على الفاضي)
+      brand.mode === "v2"
+        ? supabase
+            .from("owner_return_costs")
+            .select("profit_reversed, created_at")
+            .eq("sale_status", "completed")
+            .gte("created_at", (startOfMonth < sevenDaysAgo ? startOfMonth : sevenDaysAgo).toISOString())
+        : Promise.resolve({ data: [] as any[] }),
+      // الكميات المرتجعة آخر 7 أيام (بتتخصم من الأكثر مبيعًا). الجدول مش موجود في الـ legacy.
+      brand.mode === "v2"
+        ? supabase
+            .from("sale_return_items")
+            .select("product_name_snapshot, quantity, sale_returns!inner(created_at, sales!inner(status))")
+            .eq("sale_returns.sales.status", "completed")
+            .gte("sale_returns.created_at", sevenDaysAgo.toISOString())
+        : Promise.resolve({ data: [] as any[] }),
     ]);
 
     const retRows = (returnsData ?? []) as any[];
     const retProfitRows = (returnsProfitData ?? []) as any[];
     const sumRet = (rows: any[], field: string) => rows.reduce((sum, r) => sum + Number(r[field]), 0);
 
+    const todayRows = (weekSales ?? []).filter((s: any) => new Date(s.created_at) >= startOfDay);
     const todaySales =
-      (todaySalesData ?? []).reduce((sum, s: any) => sum + Number(s.total), 0) -
+      todayRows.reduce((sum: number, s: any) => sum + Number(s.total), 0) -
       sumRet(retRows.filter((r) => new Date(r.created_at) >= startOfDay), "net_value");
-    const todayInvoices = (todaySalesData ?? []).length;
+    const todayInvoices = todayRows.length;
     const allProducts = (products ?? []) as unknown as Product[];
     const inventoryValue = allProducts.reduce(
       (sum, p) => sum + (productCosts.get(p.id) ?? Number((p as any).purchase_price ?? 0)) * Number(p.current_stock),
