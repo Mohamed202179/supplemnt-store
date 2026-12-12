@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
 import { uploadImageFile, MAX_IMAGE_BYTES } from "@/lib/uploadImage";
 import { productImages, MAX_PRODUCT_IMAGES } from "@/lib/productImages";
+import { variantImages, MAX_VARIANT_IMAGES } from "@/lib/variantImages";
 import { isMissingFn } from "@/lib/supabaseErrors";
 import ImageGallery, { type GalleryImage } from "@/components/ImageGallery";
 import { Category, Product, ProductGroup } from "@/lib/types";
@@ -42,6 +43,13 @@ export default function ProductForm({ initial, presetGroupId }: Props) {
   // الموقع بيستخدمه: مجموعة المنتج لو ليه أطعمة/أحجام، وإلا المنتج نفسه.
   const galleryKey = initial?.group_id ?? initial?.id ?? presetGroupId ?? null;
   const [gallery, setGallery] = useState<GalleryImage[] | null>([]);
+
+  // صور النوع نفسه (نكهة/حجم). بتظهر على الموقع لما العميل يختار النوع ده،
+  // ولو النوع ملوش صور بيرجع لجاليري المنتج. المنتج المستقل مالوش نوع منفصل،
+  // فبيتعامل مع جاليري المنتج بس.
+  const variantId = initial?.group_id ? initial?.id ?? null : null;
+  const variantLabel = [initial?.flavor, initial?.size].filter(Boolean).join(" · ");
+  const [variantGallery, setVariantGallery] = useState<GalleryImage[] | null>([]);
 
   const initialGroupId = initial?.group_id ?? presetGroupId ?? "";
   const [groupMode, setGroupMode] = useState<GroupMode>(
@@ -105,6 +113,34 @@ export default function ProductForm({ initial, presetGroupId }: Props) {
   async function saveGallery(next: GalleryImage[]) {
     if (!galleryKey) return;
     setGallery(await productImages.save(galleryKey, next));
+  }
+
+  useEffect(() => {
+    let mounted = true;
+
+    if (!variantId) {
+      setVariantGallery([]);
+      return;
+    }
+
+    variantImages
+      .all()
+      .then((map) => {
+        if (mounted) setVariantGallery(map[variantId] ?? []);
+      })
+      .catch((e) => {
+        if (!mounted) return;
+        setVariantGallery(isMissingFn(e) ? null : []);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [variantId]);
+
+  async function saveVariantGallery(next: GalleryImage[]) {
+    if (!variantId) return;
+    setVariantGallery(await variantImages.save(variantId, next));
   }
 
   useEffect(() => {
@@ -332,13 +368,30 @@ export default function ProductForm({ initial, presetGroupId }: Props) {
         )}
       </div>
 
+      {variantId && (
+        <ImageGallery
+          id={variantId}
+          images={variantGallery}
+          onChange={saveVariantGallery}
+          max={MAX_VARIANT_IMAGES}
+          title={`صور «${variantLabel || "النوع ده"}»`}
+          hint="دي صور النوع ده لوحده: بتظهر على الموقع لما العميل يختار النكهة/الحجم ده. لو سبتها فاضية، الموقع بيستخدم صور المنتج اللي تحت."
+          saveFirstText="احفظ النوع الأول، وبعد كده ترفع صوره."
+          missingTableText="جدول صور الأنواع مش موجود في القاعدة. شغّل ملف sql/22_web_variant_images.sql مرة واحدة، أو استخدم لينك صورة."
+        />
+      )}
+
       <ImageGallery
         id={galleryKey}
         images={gallery}
         onChange={saveGallery}
         max={MAX_PRODUCT_IMAGES}
-        title="صور زيادة (جاليري الموقع)"
-        hint="الصورة اللي فوق هي صورة المنتج في الـ POS والفاتورة. الصور اللي هنا بتظهر في جاليري صفحة المنتج على الموقع، والأساسية هي اللي بتفتح الأول. التغيير بيظهر على الموقع على طول."
+        title={variantId ? "صور المنتج (لكل النكهات)" : "صور زيادة (جاليري الموقع)"}
+        hint={
+          variantId
+            ? "الصور دي مشتركة بين كل نكهات وأحجام المنتج، وبتظهر لأي نوع ملوش صور خاصة بيه فوق. الصورة اللي فوق خالص (صورة المنتج) هي بتاعة الـ POS والفاتورة."
+            : "الصورة اللي فوق هي صورة المنتج في الـ POS والفاتورة. الصور اللي هنا بتظهر في جاليري صفحة المنتج على الموقع، والأساسية هي اللي بتفتح الأول. التغيير بيظهر على الموقع على طول."
+        }
         saveFirstText="احفظ المنتج الأول، وبعد كده ترفع صوره الزيادة هنا."
         missingTableText="جدول صور المنتجات مش موجود في القاعدة. شغّل ملف sql/17_web_product_images.sql مرة واحدة، أو استخدم لينك صورة."
       />
