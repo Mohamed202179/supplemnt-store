@@ -8,6 +8,8 @@ import { uploadImageFile, MAX_IMAGE_BYTES } from "@/lib/uploadImage";
 import { productImages, variantImages, MAX_PRODUCT_IMAGES } from "@/lib/productImages";
 import { isMissingFn } from "@/lib/supabaseErrors";
 import ImageGallery, { type GalleryImage } from "@/components/ImageGallery";
+import VariantFactsEditor from "@/components/VariantFactsEditor";
+import ProductContentSection from "@/components/ProductContentSection";
 import { Category, Product, ProductGroup } from "@/lib/types";
 import { Camera } from "lucide-react";
 
@@ -386,6 +388,16 @@ export default function ProductForm({ initial, presetGroupId }: Props) {
           missingTableText="جدول صور الأنواع مش موجود في القاعدة. شغّل ملف sql/22_web_variant_images.sql مرة واحدة، أو استخدم لينك صورة."
         />
       )}
+
+      {/* محتوى المنتج: وصف/فوائد/مكونات/طريقة استخدام/جرعات/أهداف، بيظهر على المتجر.
+          المفتاح هو نفسه مفتاح صور المجموعة، فالمحتوى واحد لكل النكهات والأحجام. */}
+      {initial && (groupMode === "none" ? null : groupMode === "existing" ? selectedGroupId : "new") === (initial.group_id ?? null) ? (
+        <ProductContentSection key={galleryKey} productId={galleryKey} />
+      ) : (
+        <p className="text-xs text-gray-500">احفظ المنتج والمجموعة الأول، وبعدها افتح تعديل المنتج لإضافة محتواه.</p>
+      )}
+
+      {initial && <VariantFactsEditor key={initial.id} id={initial.id} label={[initial.flavor, initial.size].filter(Boolean).join(" / ")} />}
 
       {isQuickVariant ? (
         <div className="rounded-xl border border-brand-200 dark:border-brand-800 bg-brand-50 dark:bg-brand-500/10 p-3">
