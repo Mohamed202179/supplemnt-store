@@ -73,3 +73,43 @@ export const productImages = {
     return saved.sort((a, b) => a.position - b.position);
   },
 };
+
+// ============================================================
+// صور النوع الواحد (نكهة/حجم) — نفس جدول الموقع web_product_variant_images
+// ونفس دوال المالك اللي شاشة إدارة الموقع بتستخدمها (sql/22_web_variant_images.sql):
+//   web_admin_variant_images()                كل صور الأنواع
+//   web_admin_variant_images_save(id, imgs)   حفظ صور نوع واحد
+// الفرق عن اللي فوق: ده مفتاحه variant_id (المنتج نفسه)، مش مجموعة المنتج.
+// يعني الصور هنا بتظهر لنوع واحد بس على المتجر، واللي فوق بتظهر لكل الأنواع.
+// ============================================================
+
+export const variantImages = {
+  /** كل صور الأنواع، مفتاحها variant_id. */
+  async all(): Promise<Record<string, GalleryImage[]>> {
+    const rows = await rpc<unknown[]>("web_admin_variant_images");
+    const map: Record<string, GalleryImage[]> = {};
+    for (const raw of Array.isArray(rows) ? rows : []) {
+      const id = String((raw as any)?.variant_id ?? "");
+      if (!id) continue;
+      (map[id] ||= []).push(normalize(raw));
+    }
+    for (const key of Object.keys(map)) {
+      map[key].sort((a, b) => a.position - b.position);
+    }
+    return map;
+  },
+
+  /** حفظ صور نوع واحد: القايمة بتحل مكان اللي موجودة. */
+  async save(variantId: string, images: GalleryImage[]): Promise<GalleryImage[]> {
+    const r = await rpc<{ images?: unknown[] }>("web_admin_variant_images_save", {
+      p_variant_id: variantId,
+      p_images: images.map((img, i) => ({
+        image_url: img.image_url,
+        position: i + 1,
+        is_main: img.is_main,
+      })),
+    });
+    const saved = Array.isArray(r?.images) ? r.images.map(normalize) : [];
+    return saved.sort((a, b) => a.position - b.position);
+  },
+};
