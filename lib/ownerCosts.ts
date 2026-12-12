@@ -6,7 +6,9 @@ import { brand } from "@/lib/brand";
 export async function fetchProductCosts(): Promise<Map<string, number>> {
   const map = new Map<string, number>();
   if (brand.mode !== "v2") return map;
-  const { data } = await supabase.from("owner_product_costs").select("product_id, purchase_price").range(0, 4999);
+  // من غير range: صفحة واحدة بالحجم الافتراضي (1000 صف) بدل ما نطلب 5000 صف
+  // في كل فتحة داشبورد.
+  const { data } = await supabase.from("owner_product_costs").select("product_id, purchase_price");
   for (const r of (data ?? []) as { product_id: string; purchase_price: number }[]) {
     map.set(r.product_id, Number(r.purchase_price));
   }

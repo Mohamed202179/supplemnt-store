@@ -28,7 +28,14 @@ import { fetchMonthProfit } from "@/lib/monthProfit";
 import { formatEGP, formatDate, Product, Sale } from "@/lib/types";
 import { useLanguage } from "@/components/LanguageProvider";
 import { useRole } from "@/components/RoleProvider";
-import SalesChart, { DayPoint } from "@/components/SalesChart";
+import dynamic from "next/dynamic";
+import type { DayPoint } from "@/components/SalesChart";
+// الرسم البياني (recharts) بيتحمّل بعد ما الداشبورد يظهر: بياخد ~100 كيلو من
+// المسار الحرج، ومش محتاجينه قبل أول رسم للصفحة.
+const SalesChart = dynamic(() => import("@/components/SalesChart"), {
+  ssr: false,
+  loading: () => <div className="h-[180px] w-full animate-pulse rounded-xl bg-gray-100 dark:bg-gray-800" />,
+});
 
 interface DashboardData {
   todaySales: number;

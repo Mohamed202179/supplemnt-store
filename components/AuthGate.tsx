@@ -45,11 +45,23 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
 
   if (pathname === "/login" || pathname === "/reset-password") return <>{children}</>;
 
+  // فحص الجلسة بياخد لحظة، فبنعرض الهيكل والتنقل على طول والمحتوى بيتحمّل
+  // بعده — بدل شاشة «جارِ التحقق» اللي كانت بتحبس الشاشة كلها.
   if (!checked) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-gray-950">
-        <p className="text-sm text-gray-400">جارِ التحقق...</p>
-      </div>
+      <>
+        <DesktopNav />
+        <div className="mx-auto min-h-screen max-w-md bg-gray-50 pb-24 dark:bg-gray-950 md:max-w-5xl md:pb-6">
+          <main className="safe-top">
+            <div className="space-y-3 p-4">
+              <div className="h-8 w-40 animate-pulse rounded-lg bg-gray-200 dark:bg-gray-800" />
+              <div className="h-24 w-full animate-pulse rounded-2xl bg-gray-200 dark:bg-gray-800" />
+              <div className="h-24 w-full animate-pulse rounded-2xl bg-gray-200 dark:bg-gray-800" />
+            </div>
+          </main>
+        </div>
+        <BottomNav />
+      </>
     );
   }
 
