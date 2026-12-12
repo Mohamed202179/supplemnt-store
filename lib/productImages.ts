@@ -16,12 +16,16 @@
 // ============================================================
 
 import { supabase } from "@/lib/supabase/client";
+import { brand } from "@/lib/brand";
 import type { GalleryImage } from "@/components/ImageGallery";
 
 export const MAX_PRODUCT_IMAGES = 12;
 
+// الدوال بتاعت الموقع عايشة في schema البراند على الموقع (daily_dose / bfit /
+// mr_supplement) مش في schema الـPOS (public بالنسبة لـDaily Dose). النداء على
+// الـschema الصح، وإلا الدالة مش بتتلاقى والصور ما بتتحفظش خالص.
 async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await supabase.rpc(fn, args);
+  const { data, error } = await supabase.schema(brand.webSchema).rpc(fn, args);
   if (error) throw error;
   return data as T;
 }

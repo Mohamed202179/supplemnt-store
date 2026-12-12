@@ -29,6 +29,9 @@ export interface Brand {
   slug: string;
   mode: BrandMode;
   schema: string;
+  // schema اللي فيه جداول الموقع (web_product_images ودوال المالك). مش دايماً
+  // نفس schema الـPOS: Daily Dose الـPOS بتاعه على public والموقع على daily_dose.
+  webSchema: string;
   name: string; // الاسم الكامل
   shortName: string;
   tagline: string; // سطر صغير تحت الاسم (ممكن فاضي)
@@ -47,6 +50,7 @@ const BRANDS: Record<string, Brand> = {
     slug: "daily_dose",
     mode: "legacy",
     schema: "public",
+    webSchema: "daily_dose",
     name: "Daily Dose Supplements",
     shortName: "Daily Dose",
     tagline: "Supplements",
@@ -75,6 +79,7 @@ const BRANDS: Record<string, Brand> = {
     slug: "bfit",
     mode: "v2",
     schema: "bfit",
+    webSchema: "bfit",
     name: "B-fit",
     shortName: "B-fit",
     tagline: "",
@@ -103,6 +108,7 @@ const BRANDS: Record<string, Brand> = {
     slug: "mr_supplement",
     mode: "v2",
     schema: "mr_supplement",
+    webSchema: "mr_supplement",
     name: "Mr Supplement",
     shortName: "Mr Supplement",
     tagline: "",
