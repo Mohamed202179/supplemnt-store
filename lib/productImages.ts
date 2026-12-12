@@ -1,0 +1,71 @@
+"use client";
+
+// ============================================================
+// صور المنتجات الزيادة (جاليري صفحة المنتج على الموقع).
+// نفس جدول الموقع web_product_images ونفس دوال المالك اللي شاشة إدارة الموقع
+// بتستخدمها (sql/17_web_product_images.sql):
+//   web_admin_product_images()                 كل الصور
+//   web_admin_product_images_save(id, images) حفظ صور منتج واحد
+//
+// المفتاح (p_product_id) هو نفسه اللي الموقع بيستخدمه: مجموعة المنتج
+// (group_id) لو المنتج ليه أطعمة/أحجام، وإلا المنتج نفسه. عشان كده صور
+// المنتج الواحد بتتشارك بين كل الأنواع بتاعته على الموقع.
+//
+// الصورة الواحدة القديمة (products.image_url) مش بتتغيّر من هنا: دي صورة
+// الـ POS والكاشير، والموقع بيعرضها لو مفيش جاليري.
+// ============================================================
+
+import { supabase } from "@/lib/supabase/client";
+import type { GalleryImage } from "@/components/ImageGallery";
+
+export const MAX_PRODUCT_IMAGES = 12;
+
+async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) throw error;
+  return data as T;
+}
+
+const num = (v: unknown): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+
+function normalize(raw: any): GalleryImage {
+  return {
+    image_url: String(raw?.image_url ?? ""),
+    position: num(raw?.position),
+    is_main: !!raw?.is_main,
+  };
+}
+
+export const productImages = {
+  /** كل صور كل المنتجات، مفتاحها product_id (أو group_id). */
+  async all(): Promise<Record<string, GalleryImage[]>> {
+    const rows = await rpc<unknown[]>("web_admin_product_images");
+    const map: Record<string, GalleryImage[]> = {};
+    for (const raw of Array.isArray(rows) ? rows : []) {
+      const id = String((raw as any)?.product_id ?? "");
+      if (!id) continue;
+      (map[id] ||= []).push(normalize(raw));
+    }
+    for (const key of Object.keys(map)) {
+      map[key].sort((a, b) => a.position - b.position);
+    }
+    return map;
+  },
+
+  /** حفظ صور منتج واحد: القايمة بتحل مكان اللي موجودة (زي شاشة الموقع). */
+  async save(productKey: string, images: GalleryImage[]): Promise<GalleryImage[]> {
+    const r = await rpc<{ images?: unknown[] }>("web_admin_product_images_save", {
+      p_product_id: productKey,
+      p_images: images.map((img, i) => ({
+        image_url: img.image_url,
+        position: i + 1,
+        is_main: img.is_main,
+      })),
+    });
+    const saved = Array.isArray(r?.images) ? r.images.map(normalize) : [];
+    return saved.sort((a, b) => a.position - b.position);
+  },
+};

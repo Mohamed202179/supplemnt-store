@@ -5,6 +5,9 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
 import { uploadImageFile, MAX_IMAGE_BYTES } from "@/lib/uploadImage";
+import { productImages, MAX_PRODUCT_IMAGES } from "@/lib/productImages";
+import { isMissingFn } from "@/lib/supabaseErrors";
+import ImageGallery, { type GalleryImage } from "@/components/ImageGallery";
 import { Category, Product, ProductGroup } from "@/lib/types";
 import { Camera } from "lucide-react";
 
@@ -34,6 +37,11 @@ export default function ProductForm({ initial, presetGroupId }: Props) {
   );
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
+
+  // صور زيادة للمنتج (جاليري صفحة المنتج على الموقع). المفتاح هو نفسه اللي
+  // الموقع بيستخدمه: مجموعة المنتج لو ليه أطعمة/أحجام، وإلا المنتج نفسه.
+  const galleryKey = initial?.group_id ?? initial?.id ?? presetGroupId ?? null;
+  const [gallery, setGallery] = useState<GalleryImage[] | null>([]);
 
   const initialGroupId = initial?.group_id ?? presetGroupId ?? "";
   const [groupMode, setGroupMode] = useState<GroupMode>(
@@ -69,6 +77,35 @@ export default function ProductForm({ initial, presetGroupId }: Props) {
       .order("name")
       .then(({ data }) => setGroups((data ?? []) as ProductGroup[]));
   }, []);
+
+  useEffect(() => {
+    let mounted = true;
+
+    if (!galleryKey) {
+      setGallery([]);
+      return;
+    }
+
+    productImages
+      .all()
+      .then((map) => {
+        if (mounted) setGallery(map[galleryKey] ?? []);
+      })
+      .catch((e) => {
+        if (!mounted) return;
+        // null = الجدول مش متاح، فالشاشة بتقول إن ملف sql/17 لسه ما اتشغّلش.
+        setGallery(isMissingFn(e) ? null : []);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [galleryKey]);
+
+  async function saveGallery(next: GalleryImage[]) {
+    if (!galleryKey) return;
+    setGallery(await productImages.save(galleryKey, next));
+  }
 
   useEffect(() => {
     if (!isQuickVariant || !presetGroupId) return;
@@ -294,6 +331,17 @@ export default function ProductForm({ initial, presetGroupId }: Props) {
           </label>
         )}
       </div>
+
+      <ImageGallery
+        id={galleryKey}
+        images={gallery}
+        onChange={saveGallery}
+        max={MAX_PRODUCT_IMAGES}
+        title="صور زيادة (جاليري الموقع)"
+        hint="الصورة اللي فوق هي صورة المنتج في الـ POS والفاتورة. الصور اللي هنا بتظهر في جاليري صفحة المنتج على الموقع، والأساسية هي اللي بتفتح الأول. التغيير بيظهر على الموقع على طول."
+        saveFirstText="احفظ المنتج الأول، وبعد كده ترفع صوره الزيادة هنا."
+        missingTableText="جدول صور المنتجات مش موجود في القاعدة. شغّل ملف sql/17_web_product_images.sql مرة واحدة، أو استخدم لينك صورة."
+      />
 
       {isQuickVariant ? (
         <div className="rounded-xl border border-brand-200 dark:border-brand-800 bg-brand-50 dark:bg-brand-500/10 p-3">

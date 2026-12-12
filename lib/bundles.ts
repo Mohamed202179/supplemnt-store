@@ -14,6 +14,7 @@
 // ============================================================
 
 import { supabase } from "@/lib/supabase/client";
+import { isMissingFn } from "@/lib/supabaseErrors";
 
 export type BundlePart = {
   product_id: string;
@@ -61,16 +62,8 @@ export type SaveResult = {
 export const MAX_BUNDLE_IMAGES = 12;
 
 // القاعدة لسه ما اشتغلتش عليها الدوال الجديدة (ملف sql/24_web_bundles_pos.sql).
-// PostgREST بيرجّع PGRST202 «Could not find the function … in the schema cache».
-export function isMissingFn(e: unknown): boolean {
-  const err = e as { code?: string; message?: string; details?: string } | null;
-  const text = `${err?.message ?? ""} ${err?.details ?? ""}`.toLowerCase();
-  return (
-    err?.code === "PGRST202" ||
-    text.includes("could not find the function") ||
-    text.includes("schema cache")
-  );
-}
+// نفس الفحص مستخدم في صور المنتجات كمان.
+export { isMissingFn } from "@/lib/supabaseErrors";
 
 async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
